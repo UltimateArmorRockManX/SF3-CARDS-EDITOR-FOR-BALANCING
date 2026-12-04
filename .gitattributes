@@ -1,0 +1,2 @@
+# Keep the runtime registry hashes and bundled patch/payload bytes exact.
+* -text
