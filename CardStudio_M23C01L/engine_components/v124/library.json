@@ -1,6 +1,6 @@
 {
   "schema": "sf3-engine-component-library-v1",
-  "version": 123,
+  "version": 124,
   "date": "2026-11-26",
   "baselines": {
     "BA_sha256": "e9864e4c90646afb5a94678d275494c5c127cc43a2e35374bde8b2642281b11c",
@@ -32,7 +32,7 @@
     "BA_constructor_candidates": 26,
     "asset_entries_without_inferred_card_ownership": 2753,
     "existing_backend_components": 157,
-    "evidence_files": 11955,
+    "evidence_files": 11959,
     "sword_fighter_native_variants": 4,
     "sword_fighter_accepted_contacts": 17,
     "fully_classified_cards": 0,
@@ -724,7 +724,8 @@
       207,
       270
     ],
-    "UI_storage_release_preparation": true
+    "UI_storage_release_preparation": true,
+    "author_credit": "UltimateArmorRockManX"
   },
   "cards": {
     "BA:1": {
@@ -407969,8 +407970,8 @@
     },
     "CardStudio_M23C01L/CardStudio/card_studio.py": {
       "path": "CardStudio_M23C01L/CardStudio/card_studio.py",
-      "sha256": "5d455de8153ddb409daf58ab3e5ff123fc59f471048a18c34be38b7809c1d30f",
-      "size": 84004
+      "sha256": "f6ef312f0bc45785d6004d89c3e34302aca4d668fa4cce39a92ab1ae9322247f",
+      "size": 84215
     },
     "CardStudio_M23C01L/CardStudio/component_library.py": {
       "path": "CardStudio_M23C01L/CardStudio/component_library.py",
@@ -431234,7 +431235,7 @@
     },
     ".gitignore": {
       "path": ".gitignore",
-      "sha256": "e343b702de395d8e110b78b6b61f76170fd935ec8c2ac1931a4d5417839d20c0",
+      "sha256": "61f13c4f0f90056436a43a2a9ca0ca593da86161905f2fbf472c42b03b5e14fd",
       "size": 8567
     },
     "CardStudio_M23C01L/CardStudio/START_WINDOWS.bat": {
@@ -431499,7 +431500,7 @@
     },
     "RELEASE_FILES.json": {
       "path": "RELEASE_FILES.json",
-      "sha256": "cb5247b586758d1f5b82f65ffe8a04d8b37c9c9b9ed5de68d0a616166806374f",
+      "sha256": "df574245f66c1acacac47f84706e2e914e9216e6c46690a5b6e8d386296bb460",
       "size": 8546
     },
     "RELEASE_NOTES.md": {
@@ -431526,6 +431527,26 @@
       "path": "tools/engine_lab/verify_release_preparation.py",
       "sha256": "3b5c278bb3e413ee4fe5a74d31872ef6f4c2f4ebd85907d4db0da71a167593b8",
       "size": 2650
+    },
+    "EVIDENCE/SIGNATURE_CREDIT_GUI_20261204.json": {
+      "path": "EVIDENCE/SIGNATURE_CREDIT_GUI_20261204.json",
+      "sha256": "dda544f697c02c3af2aaba06a95e07ba481a37e73a6d80c26cdea85bca2fad4b",
+      "size": 224
+    },
+    "EVIDENCE/ONLINE_LOCALIZATION_ASSESSMENT_20261204.json": {
+      "path": "EVIDENCE/ONLINE_LOCALIZATION_ASSESSMENT_20261204.json",
+      "sha256": "e58f03666eaa7dbde39d4fd2111dceddf561d3ca416bdea3979281f624ca313c",
+      "size": 2210
+    },
+    "EVIDENCE/SIGNATURE_CREDIT_20261204.json": {
+      "path": "EVIDENCE/SIGNATURE_CREDIT_20261204.json",
+      "sha256": "457b3f9a775d56a670c5a2ee1dfb8c69cfbb03828ece32c4a11af1d4a31a4d49",
+      "size": 846
+    },
+    "tools/engine_lab/verify_signature_credit.py": {
+      "path": "tools/engine_lab/verify_signature_credit.py",
+      "sha256": "2e676dc4c9f9739dcf82328b4d37d353a81adc631dfde2f33498c40a2ea02cb7",
+      "size": 1104
     }
   },
   "boundaries": [
@@ -431534,8 +431555,8 @@
     "All parameter variants retain independent rows and unresolved semantic layers."
   ],
   "parent_library": {
-    "path": "CardStudio_M23C01L/engine_components/v122/library.json",
-    "sha256": "4042423c65b0a4bc93ea756ea1a1a611781bc66da28bf6be5c6f2c6ba119754b"
+    "path": "CardStudio_M23C01L/engine_components/v123/library.json",
+    "sha256": "dfaf93cd1331a6f106108c92b6693c3620424f72af67a21a172ed391d346f6cf"
   },
   "native_runtime_observations": {
     "BA:78": {

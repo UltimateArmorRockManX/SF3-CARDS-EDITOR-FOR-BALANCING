@@ -14,6 +14,8 @@ from interaction_gui import render_interaction_tab
 from card_names import card_label
 from card_types import CLASS_LABELS,ELEMENT_LABELS,effective_type,effective_card_attributes
 
+AUTHOR_CREDIT='UltimateArmorRockManX'
+
 def new_editor_project():
     project=empty_project();project['empty_custom_slot']=True;return project
 
@@ -186,6 +188,8 @@ class CardStudio(tk.Tk):
             self.title(f'SF3 CardStudio — Thư viện hiệu ứng v{version}')
             self.library_version_var.set(f'Thư viện v{version}')
         self.footer=footer=ttk.Frame(outer);footer.pack(side='bottom',fill='x',before=self.tabs)
+        self.credit_label=ttk.Label(footer,text=AUTHOR_CREDIT,foreground='#667')
+        self.credit_label.pack(side='right',padx=(12,0))
         ttk.Button(footer,text='Lưu card vào project',command=self.stage_card).pack(side='left')
         ttk.Label(footer,textvariable=self.status_var,foreground='#356',wraplength=870).pack(side='left',padx=18)
 
@@ -377,7 +381,7 @@ class CardStudio(tk.Tk):
 
     def show_app_location(self):
         library=self.component_library_pane.library
-        self.show_report('Bản CardStudio đang mở',f'Mã nguồn:\n{Path(__file__).resolve()}\n\nThư viện hiệu ứng: v{library.version if library else "chưa nạp"}\n\nMở bằng START_WINDOWS.bat trong cùng thư mục. Thay đổi mã nguồn cần đóng rồi mở lại ứng dụng.')
+        self.show_report('Bản CardStudio đang mở',f'Chữ ký: {AUTHOR_CREDIT}\n\nMã nguồn:\n{Path(__file__).resolve()}\n\nThư viện hiệu ứng: v{library.version if library else "chưa nạp"}\n\nMở bằng START_WINDOWS.bat trong cùng thư mục. Thay đổi mã nguồn cần đóng rồi mở lại ứng dụng.')
 
     def open_selected_modifier_editor(self):
         from selected_modifier_editor import SelectedModifierEditor
