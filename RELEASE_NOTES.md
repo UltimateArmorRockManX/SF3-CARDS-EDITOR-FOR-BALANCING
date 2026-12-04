@@ -3,6 +3,12 @@
 Bản mã nguồn đầu tiên để chỉnh card và thử các backend native đã có bằng chứng.
 Không kèm ROM, save/state, emulator, toolchain hoặc dữ liệu nghiên cứu riêng.
 
+- Việt hóa không dấu tùy chọn trong menu Công cụ: 397 tên card tiếng Anh,
+  397 mô tả card, 139 tên và 58 mô tả Ability không rỗng, 405 đoạn nhãn menu/
+  form/Noise Info. Giữ thoại story và lệnh điều khiển gốc; còn nhãn/thông báo
+  tiếng Nhật. Đã kiểm tra biên dịch/readback trong RAM cho BA/RJ và các màn hình
+  card, Ability, MegaMan Info trên BA; chưa kiểm chứng mọi màn hình/gameplay.
+- Khóa Wi-Fi theo dấu vân tay chưa được triển khai hoặc kiểm thử.
 - Tìm bằng ID và tên tiếng Anh, các form chỉnh nằm trong cùng cửa sổ.
 - Chỉnh damage hàng loạt, loại Standard/Mega/Giga và White độc lập.
 - Xem các giá trị hiệu ứng hiện tại đã biết; cấu hình riêng từng hit/pha và sửa

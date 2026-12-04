@@ -137,6 +137,8 @@ def empty_project():return {'schema':'sf3-card-studio-m19','cards':{},'experimen
     'notes':'Chương trình nâng cao chỉ ghi ROM qua backend đã đăng ký; bản thiết kế khác chỉ lưu project.'}
 
 def validate_project(project):
+    from fixed_localization import validate_mode
+    validate_mode(project)
     if project.get('schema')!='sf3-card-studio-m19':raise ValueError('Sai định dạng project')
     if not isinstance(project.get('cards'),dict):raise ValueError('cards phải là object')
     if not isinstance(project.get('experimental_extended',False),bool):raise ValueError('experimental_extended phải là boolean')
@@ -217,7 +219,9 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
             raise ValueError('Action Plan chỉ được lưu project, CHƯA thể ghi ROM: '+
                              '; '.join(plan_capability['reasons']))
     cards=project['cards']
-    if not cards:raise ValueError('Chưa có card nào trong project')
+    from fixed_localization import validate_mode,apply_fixed_text
+    localized=validate_mode(project)
+    if not cards and not localized:raise ValueError('Chưa có card nào trong project')
     c=codec()
     out=bytearray(data)
     extension_ids=EXPERIMENTAL_CARD_IDS.intersection(map(int,cards.keys()))
@@ -226,7 +230,7 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
     audit=[]
     native_cfg=project.get('native_composite')
     changes_name={};changes_desc={}
-    if project.get('empty_custom_slot') and '399' not in cards:
+    if cards and project.get('empty_custom_slot') and '399' not in cards:
         a,b=offsets(code,399)
         out[a:a+16]=bytes(16);out[b:b+8]=bytes(8)
         changes_name[399]=b'\x00\x00';changes_desc[399]=b'\x00\x00'
@@ -394,6 +398,7 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
         raw,selected_audit=build_selected_module(data,raw,selected_specs)
         selected_audit.pop('publicly_registered',None)
         selected_audit.update(status='EXPERIMENTAL_NATIVE_SELECTED_MODIFIERS',registry_admission_checked=False)
+    raw,localization_audit=apply_fixed_text(raw,project,c)
     arm9_start=struct.unpack_from('<I',data,0x20)[0]; arm9_size=struct.unpack_from('<I',data,0x2c)[0]
     audit_record={'version':'M21','status':'EXPERIMENTAL_UNVERIFIED' if extension_ids or hit_spec or source_specs or utility_specs or authored_specs else 'ROM_BUILD_ONLY',
                  'experimental':bool(extension_ids) or bool(native_cfg) or bool(hit_spec) or bool(source_specs) or bool(utility_specs) or bool(authored_specs),'experimental_ids':sorted(extension_ids),
@@ -407,6 +412,7 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
                  'notes':['M23C-01I action plans are authorable; only Vulcan→Wide has sequencing backend', 'Advanced sketches are project-only except registered native per-hit/source/phase and composite programs', 'M23C-01H rearm is not native-accepted', 'Experimental IDs need native testing',
                           'No runtime playtest was performed by ROM builder']}
     if utility_audit:audit_record['native_utility_programs']=utility_audit
+    if localization_audit:audit_record['fixed_text_localization']=localization_audit
     if bundle_audit:
         audit_record['native_module_bundle']=bundle_audit
         audit_record['notes'].append('Shared native allocation for source,utility andauthored card programmes;selection modifiers retain their own phase')

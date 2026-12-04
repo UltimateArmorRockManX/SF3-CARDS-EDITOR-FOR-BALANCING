@@ -1,5 +1,14 @@
 # SF3 CardStudio 0.1
 
+Trong menu **Công cụ**, bật **Việt hóa menu / card / Ability (không dấu)** rồi
+xuất ROM để áp dụng. Gói hiện có tên tiếng Anh và mô tả Việt ngắn cho 397 card,
+cùng các nhãn menu, Ability và MegaMan Info đã chọn. Một số nhãn/thông báo vẫn
+là tiếng Nhật; thoại story giữ nguyên. Tên card được viết gọn để vừa khung game.
+Chỉnh tên/mô tả riêng trong project được ưu tiên hơn gói dịch.
+
+Khóa kết nối Wi-Fi theo dấu vân tay còn đang nghiên cứu, chưa được triển khai
+hoặc kiểm thử. Bản này chưa bảo đảm cách ly ROM sửa với ROM gốc hay bản sửa khác.
+
 Trình chỉnh card cho Mega Man Star Force 3 trên Nintendo DS, giao diện tiếng Việt.
 Bản 0.1 phát hành dạng mã nguồn, dùng Python 3.10 trở lên có Tcl/Tk.
 

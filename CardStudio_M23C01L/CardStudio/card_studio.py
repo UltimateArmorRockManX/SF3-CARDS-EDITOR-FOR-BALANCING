@@ -43,6 +43,7 @@ class CardStudio(tk.Tk):
         self.rom_var=tk.StringVar(value='ROM: chưa nạp. Có thể mở file .nds bất kỳ để nhận diện.')
         self.status_var=tk.StringVar(value='Sẵn sàng. Mở ROM để bắt đầu.')
         self.notice_var=tk.StringVar()
+        self.localization_var=tk.BooleanVar(value=False)
         self.library_version_var=tk.StringVar(value='Đang nạp thư viện hiệu ứng…')
         self.experimental_var=tk.BooleanVar(value=False)
         self.advanced_tools_var=tk.BooleanVar(value=False)
@@ -71,6 +72,7 @@ class CardStudio(tk.Tk):
         self.tools_menu.add_command(label='Khôi phục ROM từ backup…',command=self.restore_rom)
         self.tools_menu.add_separator()
         self.tools_menu.add_command(label='Danh sách card đã sửa…',command=self.choose_card)
+        self.tools_menu.add_checkbutton(label='Việt hóa menu / card / Ability (không dấu)',variable=self.localization_var,command=self.toggle_localization)
         self.tools_menu.add_checkbutton(label='Cho phép ID398, 400–406 (thử nghiệm)',variable=self.experimental_var,command=self.toggle_experimental)
         self.tools_menu.add_checkbutton(label='Hiện công cụ nghiên cứu cũ',variable=self.advanced_tools_var,command=self.toggle_advanced_tools)
         self.tools_menu.add_separator()
@@ -430,6 +432,19 @@ class CardStudio(tk.Tk):
         self.info('Chưa áp dụng thay đổi. Kiểm tra thông báo phía trên.')
         self.notice_var.set(str(e));self.notice_label.pack(fill='x',before=self.tabs,pady=(4,0))
 
+    def toggle_localization(self):
+        from fixed_localization import MODE
+        if not self.romdata or not self.rom_editable:
+            self.localization_var.set(self.project.get('localization')==MODE)
+            return self.info('Mở ROM đọc được dữ liệu trước khi chọn bản Việt hóa.')
+        candidate=dict(self.project)
+        if self.localization_var.get():candidate['localization']=MODE
+        else:candidate.pop('localization',None)
+        try:
+            validate_project(candidate);self.project=candidate;self.load_card()
+            self.info('Đã '+('bật' if self.localization_var.get() else 'tắt')+' Việt hóa không dấu trong project. Xuất ROM để áp dụng; thoại story giữ nguyên.')
+        except (ValueError,KeyError) as e:self.error(e)
+
     def show_report(self,title,text):
         self.current_effect.configure(state='normal');self.current_effect.delete('1.0','end')
         self.current_effect.insert('1.0',title+'\n\n'+text);self.current_effect.configure(state='disabled')
@@ -515,6 +530,7 @@ class CardStudio(tk.Tk):
                 self.close_card_forms()
                 self.romdata=raw;self.rompath=selected;self.disk_sha=sha(raw);self.source_kind='unrecognized';self.rom_editable=False
                 self.project=new_editor_project();self.baseline_path=None;self.experimental_var.set(False);self.loaded_card_id=None;self.art_png=None
+                self.localization_var.set(False)
                 self._set_fields(False);self.name_var.set('');self.power_var.set('');self.donor_var.set('')
                 self.card_class_var.set('');self.white_card_var.set(False)
                 self.element_var.set('')
@@ -593,6 +609,8 @@ class CardStudio(tk.Tk):
         except Exception as e:self.error(e)
 
     def load_card(self):
+        from fixed_localization import MODE,card_text
+        self.localization_var.set(self.project.get('localization')==MODE)
         if not self.romdata or not self.rom_editable:return
         try:
             id=int(self.id_var.get())
@@ -608,8 +626,10 @@ class CardStudio(tk.Tk):
                 self.art_png=None;self.thumb=None;self.art_var.set('Chưa có card');self.preview.configure(image='',text='ID399 chưa tạo')
                 self.card_choice_var.set(card_label(399));self.refresh_effect_details();self.info('ID399 đang trống. Nhấn Tạo card ID399 khi muốn thêm.');return
             baseline=read_card(self.romdata,id);entry=self.project['cards'].get(str(id),{})
+            display=dict(baseline)
+            if self.localization_var.get():display.update(card_text(id,entry))
             self._set_fields(baseline['editable'])
-            self.name_var.set(entry.get('name',baseline['name']))
+            self.name_var.set(entry.get('name',display['name']))
             from card_details import effective_metadata
             self.power_var.set(str(effective_metadata(self.romdata,id,entry)[2]))
             kind=effective_type(self.romdata,baseline['game'],id,entry)
@@ -619,7 +639,7 @@ class CardStudio(tk.Tk):
             for key,var in self.card_attribute_vars.items():var.set(attrs[key])
             authored=entry.get('advanced',{}).get('status')=='EXPERIMENTAL_NATIVE_AUTHORED_ACTION'
             self.donor_var.set('' if (authored or id==399) and entry.get('effect_donor') is None else str(entry.get('effect_donor',id if id<398 else 1)))
-            self.desc.configure(state='normal');self.desc.delete('1.0','end');self.desc.insert('1.0',entry.get('description',baseline['description']))
+            self.desc.configure(state='normal');self.desc.delete('1.0','end');self.desc.insert('1.0',entry.get('description',display['description']))
             self.advanced.configure(state='normal');self.advanced.delete('1.0','end')
             advanced=entry.get('advanced',{})
             self.advanced.insert('1.0',json.dumps(advanced,ensure_ascii=False,indent=2))
@@ -864,7 +884,7 @@ class CardStudio(tk.Tk):
         if not self.rom_editable:return self.error('ROM đã mở nhưng chưa nhận diện được bố cục để ghi card')
         try:
             # Make users explicitly stage the current editor state first.
-            if not self.project['cards']:raise ValueError('Hãy nhấn Lưu card vào project trước')
+            if not self.project['cards'] and not self.project.get('localization'):raise ValueError('Hãy lưu card hoặc chọn Việt hóa trong menu Công cụ trước')
             if self.project.get('action_plan') is not None:
                 from action_pipeline import compile_plan
                 native,report=compile_plan(self.project['action_plan'])
