@@ -1,74 +1,140 @@
-# SF3 CardStudio 0.1
+# SF3 CardStudio
 
-Trong menu **Công cụ**, bật **Việt hóa menu / card / Ability (không dấu)** rồi
-xuất ROM để áp dụng. Gói hiện có tên tiếng Anh và mô tả Việt ngắn cho 397 card,
-cùng các nhãn menu, Ability và MegaMan Info đã chọn. Một số nhãn/thông báo vẫn
-là tiếng Nhật; thoại story giữ nguyên. Tên card được viết gọn để vừa khung game.
-Chỉnh tên/mô tả riêng trong project được ưu tiên hơn gói dịch.
+A desktop card editor for **Mega Man Star Force 3**, built for making balance
+changes and testing custom cards on Nintendo DS ROMs.
 
-Khóa kết nối Wi-Fi theo dấu vân tay còn đang nghiên cứu, chưa được triển khai
-hoặc kiểm thử. Bản này chưa bảo đảm cách ly ROM sửa với ROM gốc hay bản sửa khác.
+CardStudio edits card data, exposes the native effects that have been mapped,
+and exports a new ROM with a BPS patch and an audit file. It also generates
+Action Replay codes for putting cards into a Folder so you can test them in game.
 
-Trình chỉnh card cho Mega Man Star Force 3 trên Nintendo DS, giao diện tiếng Việt.
-Bản 0.1 phát hành dạng mã nguồn, dùng Python 3.10 trở lên có Tcl/Tk.
+**Version 0.2 is a source release.** Bring your own ROM; game files, saves,
+emulators, and research captures are not included.
 
-## Chạy trên Windows
+## Getting started
 
-1. Cài Python có Tcl/Tk và Python Launcher (`py`).
-2. Giải nén hoặc clone repo, chạy `START_WINDOWS.bat`.
-3. Chọn **Mở ROM**, rồi tìm card bằng ID hoặc tên tiếng Anh.
-4. Chỉnh trong **Dữ liệu card**, **Damage hàng loạt** hoặc **Chỉnh hiệu ứng**.
-5. Lưu thay đổi vào project, sau đó **Xuất ROM / BPS**. Lưu project JSON để sửa tiếp.
-6. Tab **Cấp card vào Folder** tạo mã Action Replay để thử card trong game.
+Install **Python 3.10 or newer with Tcl/Tk**. On Windows, include the Python
+Launcher (`py`) during installation, then run `START_WINDOWS.bat` from the
+repository root. The basic editor needs no pip packages.
 
-`Ctrl+O`: mở ROM; `Ctrl+S`: lưu project; `Ctrl+E`: chỉnh hiệu ứng.
-Menu **Thêm tác vụ** chứa hồi HP, hỗ trợ/ô sân và modifier cho card trước.
-Menu **Công cụ** chứa ghi đè, khôi phục backup và công cụ nghiên cứu cũ.
+You can also launch it from a terminal:
 
-Không cần gói pip cho giao diện và chỉnh metadata. Biên dịch chương trình hiệu ứng
-native cần LLVM có `clang`, `ld.lld`, `llvm-objcopy`, `llvm-nm` trong `PATH`.
-Toolchain và emulator được cài riêng, không nằm trong bản phát hành.
+```powershell
+py -3 CardStudio_M23C01L/CardStudio/card_studio.py
+```
 
-## ROM và dữ liệu
+1. Choose **Open ROM**, then find a card by ID or English name.
+2. Edit its card data, use **Bulk damage**, or open **Edit effects**.
+3. Save the changes to the project. Saving a project keeps your settings; it
+   does not write to the ROM.
+4. Choose **Export ROM / BPS** to build a separate ROM, patch, and audit file.
+5. Use **Folder test cards** to generate a code for trying the card in game.
 
-Tự cung cấp ROM của bạn. BA/RJ Nhật Rev.01 gốc và nền M13 đúng checksum được hỗ trợ.
-Ứng dụng mở file ROM bất kỳ để kiểm tra; nếu chưa xác định được bố cục thì hiện
-thông báo và không ghi bằng địa chỉ phỏng đoán. Backend native mới hiện chủ yếu
-dành cho BA đã xác minh; hỗ trợ metadata RJ không đồng nghĩa mọi hiệu ứng chạy RJ.
+Keep the base ROM, project JSON, and exported audit together. CardStudio uses
+these to recover an exported ROM's editable configuration. The **Tools** menu
+also offers overwrite-with-backup and restore operations.
 
-Giữ ROM nền cùng project và bản xuất. Bản xuất có audit JSON để khôi phục cấu hình;
-không đổi hoặc làm mất file nền mà audit tham chiếu. Khi cần nhận diện một ROM đã
-được công cụ khác sửa, có thể cung cấp nền đúng checksum tại
-`OWNER_ASSETS/BA_M13.nds` hoặc `OWNER_ASSETS/RJ_M13.nds` trên máy cá nhân.
-Các file này bị loại khỏi Git. Không dùng tên file làm bằng chứng nhận diện bố cục.
+Shortcuts: **Ctrl+O** opens a ROM, **Ctrl+S** saves the project, and **Ctrl+E**
+opens the effect editor.
 
-Repo chỉ chứa mã nguồn, bảng chữ, bản vá khởi tạo BPS, payload do editor dùng và
-một phiên bản thư viện đang hoạt động. ROM, ảnh trích xuất, save/state, trace và
-bằng chứng thử nghiệm riêng không được đóng gói. Tham chiếu/hash bằng chứng trong
-registry mô tả nguồn gốc; bản công khai không kèm bộ dữ liệu nghiên cứu để replay.
+## Interface and ROM languages
 
-## Khả năng và giới hạn
+The interface starts in **English**. The **Language** selector switches between
+English, Vietnamese, Spanish, French, Japanese, and Simplified Chinese without
+reopening the project. Your choice is saved in your user settings, outside the
+repository. Translations are bundled with the app; no network access is needed
+to use them. The initial catalogs include machine-assisted translations, with
+the main controls and game terminology reviewed. Corrections are welcome.
 
-- Chỉnh damage cơ sở, tên/mô tả, Standard/Mega/Giga và White độc lập, hệ và các
-  thuộc tính card. Damage từng hit có thể ưu tiên hơn damage cơ sở.
-- Các family đã có backend cho phép chỉnh từng hit/pha; chọn nhiều hit để sửa
-  chung các trường muốn đổi. Giá trị hỗn hợp để trống không có nghĩa là bằng 0.
-- Các form hỗ trợ có backend riêng cho những cơ chế đã xác minh. Double Stone
-  cho chỉnh HP riêng hai khối đá, mặc định 300/300, giữ cách đặt và input native.
-- ID399 chỉ được tạo khi bấm tạo card mới. ID1–397 có đường sửa metadata;
-  ID398/400–406 thử nghiệm. Engine chưa mở rộng ID407 trở lên.
+**ROM text** is a separate setting:
 
-395 card có ít nhất một đường chỉnh một phần; con số này không chứng minh toàn bộ
-ngữ nghĩa/context đã hoàn chỉnh. Acid Illegal (207) và Undead Rebirth (270) được
-hoãn. Chỉnh input phụ/tương tác đặc biệt, trình soạn trực quan chuyển động,
-animation/object/hitbox và Noise/Kaizou Gear còn thiếu. Đọc
-[ghi chú 0.1](RELEASE_NOTES.md) trước khi thử backend mới.
+| Option | Exported text |
+| --- | --- |
+| Original (Japanese) | Keeps the base ROM's text |
+| English | Compact English card names, descriptions, and selected fixed menus |
+| Vietnamese (ASCII) | English card names and short Vietnamese descriptions and labels without accents |
 
-## Kiểm tra bản phân phối
+Both packs cover 397 native card names and descriptions, 139 nonempty Ability
+names, 58 nonempty Ability descriptions, and 405 selected menu, form, and Noise
+Info text segments. They include fixed labels used in MegaMan Info. Some prompts
+and labels still remain Japanese, including text stored in graphics. Story and
+NPC dialogue are left unchanged.
 
-Trong repo Git: `py -3 tools/release_audit.py` kiểm tra danh sách được theo dõi.
-`py -3 tools/smoke_release.py` kiểm tra khởi động và nạp thư viện.
-Thêm `--rom "đường-dẫn-ROM-nền.nds"` để kiểm tra chỉnh damage và biên dịch mẫu
-trong RAM; không xuất ROM/state. Các kiểm tra này không thay thế kiểm thử gameplay.
+Card names are shortened to fit the game's lists. Card and Ability descriptions
+use up to three lines of 12 characters. A name or description you explicitly
+edit in the project takes priority over the language pack. Neither pack changes
+the card's effects to match its description.
 
-Hướng dẫn cho người phát hành: [PUSH_GITHUB_RELEASE.md](PUSH_GITHUB_RELEASE.md).
+These are fixed-text patches for the supported Japanese ROM layouts, not a
+conversion to the North American game. The English wording follows the original
+card meanings and uses compact English aliases; it does not claim to reproduce
+every string from the North American release.
+
+## What you can edit
+
+- Base damage, names, descriptions, elements, and card attributes.
+- Standard, Mega, or Giga class, with an independent White Card flag.
+- Individual hits and phases for effect families with a registered native
+  backend. Multiple selected hits can receive the same changes.
+- Supported recovery, panel, barrier, aura, and selected-card modifier effects.
+- Experimental custom card ID399, created only when you request it.
+
+Known inherited values appear in the forms. An unknown value is not treated as
+zero, and opening a form does not silently turn inherited behavior into an
+override. Mixed values in a multi-hit selection stay unset until you edit them.
+
+Compiling native effect programs also requires LLVM's `clang`, `ld.lld`,
+`llvm-objcopy`, and `llvm-nm` on `PATH`. Install that toolchain separately.
+
+## ROM support and current limits
+
+Editing is supported on verified **Japanese Rev.01 Black Ace and Red Joker**
+original/M13 bases. Other ROMs can be opened for inspection, but CardStudio will
+not write with guessed offsets when it cannot identify the layout. New native
+effect backends are primarily verified for Black Ace; Red Joker metadata support
+does not imply that every native program also runs on Red Joker.
+
+Most native cards have a partial editing path. The full effect library is still
+incomplete: Acid Illegal (207) and Undead Rebirth (270) are deferred, and some
+special interactions and battle contexts remain unverified. Secondary-input
+editing, a visual animation/object/hitbox editor, and Noise/Kaizou Gear editing
+are not finished. IDs398 and 400-406 are experimental; IDs407 and above do not
+have a complete in-game allocation path.
+
+Per-hit damage and native multipliers can take priority over the base damage
+field. A draft control or JSON entry is not proof that an effect has an executable
+backend. Export audits describe what was actually compiled.
+
+Wi-Fi fingerprint isolation is not implemented. This release does not guarantee
+that a modified ROM is kept apart from stock ROMs or a different mod build online.
+
+## Checking a source checkout
+
+```powershell
+py -3 tools/release_audit.py
+py -3 tools/smoke_release.py
+```
+
+The audit checks the tracked files against `RELEASE_FILES.json`, checks registry
+hashes, and rejects private game binaries. The smoke check starts the interface
+and loads the current component library. It is not a gameplay test.
+
+To also check a small damage edit and supported native compilation in memory:
+
+```powershell
+py -3 tools/smoke_release.py --rom "path\to\your\base.nds"
+```
+
+That check does not export a ROM or save state. The public registry contains
+research references and hashes; the private captures needed to replay that
+research are not distributed.
+
+See [PUSH_GITHUB_RELEASE.md](PUSH_GITHUB_RELEASE.md) for the manual 0.2 push and
+release steps, and [RELEASE_NOTES.md](RELEASE_NOTES.md) for the release notes.
+The release uses an explicit file allowlist. Do not upload a ZIP of the entire
+working directory.
+
+## License and credit
+
+Maintained by **UltimateArmorRockManX**. See [LICENSE.md](LICENSE.md) for the
+PolyForm Noncommercial License 1.0.0 and [NOTICE](NOTICE) for the required notice.
+Mega Man Star Force and its game assets belong to their respective owners.

@@ -54,6 +54,8 @@ class ComponentLibraryPane(ttk.Frame):
         scroll.pack(side='right', fill='y')
         self.tree.bind('<<TreeviewSelect>>', self.show_selected)
         self.detail = tk.Text(split, height=13, wrap='word', font=('Consolas', 9), state='disabled')
+        from ui_i18n import report_text
+        report_text(self.detail)
         split.add(rows, weight=1)
         split.add(self.detail, weight=1)
         try:

@@ -1,68 +1,71 @@
-# Push GitHub và phát hành 0.1
+# Publishing version 0.2
 
-Chạy PowerShell ở thư mục có `START_WINDOWS.bat` và `.git`.
-Commit chỉ gồm các đường dẫn trong `RELEASE_FILES.json`. `.gitignore` dùng danh
-sách cho phép; tài nguyên nghiên cứu riêng vẫn nằm tại máy và không bị xóa.
-Không dùng `git add -f` cho ROM, save/state, `OWNER_ASSETS`, `.tools`, `WORK_L09`,
-`EVIDENCE`, `ANALYSIS`, `READY_*` hoặc `FILE_TEST_CHO_BAN_XOA`.
+Run these commands from the repository root. The source commit is prepared
+locally; pushing, tagging, and publishing are manual steps.
 
-## 1. Kiểm tra commit đã chuẩn bị
+## Check the prepared commit
 
 ```powershell
 git status --short
-git log -1 --oneline
+git log -3 --oneline
 py -3 tools/release_audit.py
+py -3 tools/smoke_release.py
 git ls-files
 ```
 
-Audit phải báo PASS, không có file ngoài danh sách. Với chỉnh sửa sau này, thêm
-đúng file cần thiết rồi kiểm tra lại; file mới cần được duyệt và thêm vào cả
-`RELEASE_FILES.json` lẫn `.gitignore` trước khi commit.
+The working tree should be clean and both checks should pass. The tracked file
+list must match `RELEASE_FILES.json`, including `LICENSE.md` and `NOTICE`.
+ROMs, saves, states, `.tools`, `OWNER_ASSETS`, `WORK_L09`, `READY_*`, `EVIDENCE`,
+`ANALYSIS`, and `FILE_TEST_CHO_BAN_XOA` must stay outside the release.
 
-## 2. Push thủ công
+When adding source files later, update both the allowlist and `.gitignore`.
+Stage specific reviewed paths and run the audit again. Do not force-add ignored
+game or research assets.
 
-Tạo một repository trống trên GitHub, không tạo sẵn README/license/gitignore.
-Thay `TEN_TAI_KHOAN` và `TEN_REPO` bằng thông tin của bạn:
+## Push the source
+
+The existing repository uses `origin`. Confirm its address before pushing:
 
 ```powershell
-git remote add origin https://github.com/TEN_TAI_KHOAN/TEN_REPO.git
 git remote -v
-git push -u origin main
+git push origin main
 ```
 
-Nếu đã có `origin`, xem `git remote -v` và dùng `git remote set-url origin URL`
-khi muốn đổi. Không cần force push. GitHub sẽ yêu cầu đăng nhập bằng cơ chế Git
-đã cấu hình trên máy. Agent không thực hiện các lệnh push này.
+No force push is needed. If Git reports newer remote commits, fetch and review
+them before merging or rebasing; do not overwrite the remote branch.
 
-## 3. Tag và tạo release
+## Tag version 0.2
 
-Sau khi kiểm tra repo trên GitHub đúng file:
+After checking the pushed files on GitHub, create the new tag:
 
 ```powershell
-git tag -a v0.1 -m "SF3 CardStudio 0.1 preview"
-git push origin v0.1
+git tag -a v0.2 -m "SF3 CardStudio 0.2 preview"
+git push origin v0.2
 ```
 
-Trên GitHub, vào **Releases → Draft a new release**, chọn tag `v0.1`, đặt tên
-`SF3 CardStudio 0.1`, dán nội dung `RELEASE_NOTES.md`, chọn **pre-release** và
-publish. GitHub tự tạo source ZIP/TAR từ tag; không nén cả workspace để đính kèm.
+Keep any existing 0.1 tag. If `v0.2` already exists, inspect it before taking any
+action; do not replace a published tag without reviewing the release history.
 
-Nếu dùng GitHub CLI, có thể tạo bản nháp rồi xem trước trên web:
+## Create the GitHub release
+
+On GitHub, open **Releases > Draft a new release**, select `v0.2`, and use
+**SF3 CardStudio 0.2** as the title. Copy `RELEASE_NOTES.md` into the description
+and mark it as a **pre-release**. Review the page, then publish it.
+
+With GitHub CLI, the equivalent draft command is:
 
 ```powershell
-gh release create v0.1 --verify-tag --draft --prerelease --title "SF3 CardStudio 0.1" --notes-file RELEASE_NOTES.md
+gh release create v0.2 --verify-tag --draft --prerelease --title "SF3 CardStudio 0.2" --notes-file RELEASE_NOTES.md
 ```
 
-Muốn tạo ZIP riêng chỉ từ commit đã kiểm tra:
+GitHub provides source ZIP and TAR downloads for the tag. Those are enough for
+this source release. If you need your own ZIP, create it from the audited commit:
 
 ```powershell
 New-Item -ItemType Directory -Path RELEASE_OUTPUT -Force
-git archive --format=zip --output=RELEASE_OUTPUT/CardStudio-v0.1-source.zip HEAD
-Get-FileHash RELEASE_OUTPUT/CardStudio-v0.1-source.zip -Algorithm SHA256
+git archive --format=zip --output=RELEASE_OUTPUT/CardStudio-v0.2-source.zip v0.2
+Get-FileHash RELEASE_OUTPUT/CardStudio-v0.2-source.zip -Algorithm SHA256
 ```
 
-ZIP này không chứa file bị ignore. `RELEASE_OUTPUT` không được đưa vào Git.
-Không đính kèm thư mục ROM/save/state hoặc file ZIP toàn bộ dự án.
-
-Tài liệu chính thức: [đưa repo local lên GitHub](https://docs.github.com/en/migrations/importing-source-code/using-the-command-line-to-import-source-code/adding-locally-hosted-code-to-github?platform=windows),
-[GitHub CLI tạo release](https://cli.github.com/manual/gh_release_create).
+`git archive` includes tracked files only. Do not attach a ZIP of the workspace,
+ROM patches made from a private test project, or research folders.

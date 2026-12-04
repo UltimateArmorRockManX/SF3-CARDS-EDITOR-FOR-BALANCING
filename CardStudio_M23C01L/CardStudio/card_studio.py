@@ -13,6 +13,7 @@ from folder_cheats import generate_trial_code, make_instructions
 from interaction_gui import render_interaction_tab
 from card_names import card_label
 from card_types import CLASS_LABELS,ELEMENT_LABELS,effective_type,effective_card_attributes
+from ui_i18n import install, saved_language, set_language, LANGUAGES, report_text
 
 AUTHOR_CREDIT='UltimateArmorRockManX'
 
@@ -22,6 +23,7 @@ def new_editor_project():
 class CardStudio(tk.Tk):
     def __init__(self):
         super().__init__()
+        install(saved_language())
         style=ttk.Style(self)
         if 'vista' in style.theme_names():style.theme_use('vista')
         style.configure('TButton',padding=(9,5))
@@ -44,6 +46,8 @@ class CardStudio(tk.Tk):
         self.status_var=tk.StringVar(value='Sẵn sàng. Mở ROM để bắt đầu.')
         self.notice_var=tk.StringVar()
         self.localization_var=tk.BooleanVar(value=False)
+        self.rom_language_var=tk.StringVar(value='original')
+        self.ui_language_var=tk.StringVar(value=LANGUAGES[saved_language()])
         self.library_version_var=tk.StringVar(value='Đang nạp thư viện hiệu ứng…')
         self.experimental_var=tk.BooleanVar(value=False)
         self.advanced_tools_var=tk.BooleanVar(value=False)
@@ -67,12 +71,24 @@ class CardStudio(tk.Tk):
         ttk.Button(head,text='Lưu project...',command=self.save_project).pack(side='left',padx=5)
         ttk.Button(head,text='Xuất ROM / BPS...',command=self.export_rom).pack(side='right')
         tools=ttk.Menubutton(head,text='Công cụ ▾');tools.pack(side='right',padx=5)
+        language_line=ttk.Frame(outer);language_line.pack(fill='x',pady=(6,0))
+        ttk.Label(language_line,text='Language').pack(side='left')
+        language_box=ttk.Combobox(language_line,textvariable=self.ui_language_var,
+            values=list(LANGUAGES.values()),state='readonly',width=18)
+        language_box.pack(side='left',padx=(7,20))
+        language_box.bind('<<ComboboxSelected>>',self.change_ui_language)
+        ttk.Label(language_line,text='ROM text').pack(side='left')
+        self.rom_language_labels={'original':'Original (Japanese)','en':'English','vi':'Vietnamese (ASCII)'}
+        self.rom_language_choice=tk.StringVar(value=self.rom_language_labels['original'])
+        rom_language_box=ttk.Combobox(language_line,textvariable=self.rom_language_choice,
+            values=list(self.rom_language_labels.values()),state='readonly',width=24)
+        rom_language_box.pack(side='left',padx=7)
+        rom_language_box.bind('<<ComboboxSelected>>',self.change_rom_language)
         self.tools_menu=tk.Menu(tools,tearoff=False);tools.configure(menu=self.tools_menu)
         self.tools_menu.add_command(label='Lưu đè ROM đang mở…',command=self.overwrite_rom)
         self.tools_menu.add_command(label='Khôi phục ROM từ backup…',command=self.restore_rom)
         self.tools_menu.add_separator()
         self.tools_menu.add_command(label='Danh sách card đã sửa…',command=self.choose_card)
-        self.tools_menu.add_checkbutton(label='Việt hóa menu / card / Ability (không dấu)',variable=self.localization_var,command=self.toggle_localization)
         self.tools_menu.add_checkbutton(label='Cho phép ID398, 400–406 (thử nghiệm)',variable=self.experimental_var,command=self.toggle_experimental)
         self.tools_menu.add_checkbutton(label='Hiện công cụ nghiên cứu cũ',variable=self.advanced_tools_var,command=self.toggle_advanced_tools)
         self.tools_menu.add_separator()
@@ -118,6 +134,7 @@ class CardStudio(tk.Tk):
         self.tabs.insert(3,self.tab_trial)
         effect_scroll=ttk.Scrollbar(self.tab_current_effect,orient='vertical')
         self.current_effect=tk.Text(self.tab_current_effect,wrap='word',font=('Segoe UI',11),yscrollcommand=effect_scroll.set)
+        report_text(self.current_effect)
         effect_scroll.configure(command=self.current_effect.yview);effect_scroll.pack(side='right',fill='y');self.current_effect.pack(fill='both',expand=True)
         self.current_effect.configure(state='disabled')
         d=self.tab_data;d.columnconfigure(1,weight=1)
@@ -139,7 +156,7 @@ class CardStudio(tk.Tk):
         for key,label in [('sword','Kiếm (Sword)'),('wind','Gió (Wind)'),('break','Phá (Break)')]:
             box=ttk.Checkbutton(attributes,text=label,variable=self.card_attribute_vars[key]);box.pack(side='left',padx=(0,16));self.card_attribute_checks.append(box)
         ttk.Label(d,text='White vẫn thuộc Standard / Mega / Giga; được chọn tự do khi không bị đè trong Custom.',wraplength=900).grid(row=9,column=0,columnspan=2,sticky='w',pady=(0,5))
-        ttk.Label(d,text='Description (tối đa 3 dòng, 24 ký tự/dòng)').grid(row=4,column=0,columnspan=2,sticky='w',pady=(10,3))
+        ttk.Label(d,text='Description (in-game card preview: 3 lines, 12 characters per line)').grid(row=4,column=0,columnspan=2,sticky='w',pady=(10,3))
         details=ttk.Frame(d);details.grid(row=5,column=0,columnspan=2,sticky='nsew')
         details.columnconfigure(0,weight=1);details.rowconfigure(0,weight=1)
         self.desc=tk.Text(details,height=5,wrap='word');self.desc.grid(row=0,column=0,sticky='nsew')
@@ -170,6 +187,7 @@ class CardStudio(tk.Tk):
             command=lambda:self.insert_advanced('panel_duration')).grid(row=5,column=0,columnspan=2,sticky='w',pady=5)
         ttk.Button(e,text='Nguồn va chạm mới (thử nghiệm)',command=lambda:self.insert_advanced('authored_source')).grid(row=6,column=0,columnspan=2,sticky='w',pady=5)
         self.known=tk.Text(self.tab_report,wrap='word',height=22)
+        report_text(self.known)
         self.known.pack(fill='both',expand=True)
         self.known.configure(state='disabled')
         self.known.configure(state='normal');self.known.delete('1.0','end')
@@ -432,18 +450,36 @@ class CardStudio(tk.Tk):
         self.info('Chưa áp dụng thay đổi. Kiểm tra thông báo phía trên.')
         self.notice_var.set(str(e));self.notice_label.pack(fill='x',before=self.tabs,pady=(4,0))
 
+    def change_ui_language(self,event=None):
+        language=next(code for code,label in LANGUAGES.items() if label==self.ui_language_var.get())
+        set_language(language)
+
+    def change_rom_language(self,event=None):
+        language=next(code for code,label in self.rom_language_labels.items() if label==self.rom_language_choice.get())
+        self.set_rom_language(language)
+
     def toggle_localization(self):
-        from fixed_localization import MODE
+        self.set_rom_language('vi' if self.localization_var.get() else 'original')
+
+    def set_rom_language(self,language):
+        from fixed_localization import MODE,ENGLISH_MODE
         if not self.romdata or not self.rom_editable:
             self.localization_var.set(self.project.get('localization')==MODE)
-            return self.info('Mở ROM đọc được dữ liệu trước khi chọn bản Việt hóa.')
+            self.sync_rom_language()
+            return self.info('Open a recognized ROM before changing its text language.')
         candidate=dict(self.project)
-        if self.localization_var.get():candidate['localization']=MODE
+        if language!='original':candidate['localization']={'vi':MODE,'en':ENGLISH_MODE}[language]
         else:candidate.pop('localization',None)
         try:
             validate_project(candidate);self.project=candidate;self.load_card()
-            self.info('Đã '+('bật' if self.localization_var.get() else 'tắt')+' Việt hóa không dấu trong project. Xuất ROM để áp dụng; thoại story giữ nguyên.')
+            self.info('ROM text: '+self.rom_language_labels[language]+'. Export to apply. Story dialogue stays unchanged.')
         except (ValueError,KeyError) as e:self.error(e)
+
+    def sync_rom_language(self):
+        from fixed_localization import MODE,ENGLISH_MODE
+        language={MODE:'vi',ENGLISH_MODE:'en'}.get(self.project.get('localization'),'original')
+        self.localization_var.set(language=='vi');self.rom_language_var.set(language)
+        self.rom_language_choice.set(self.rom_language_labels[language])
 
     def show_report(self,title,text):
         self.current_effect.configure(state='normal');self.current_effect.delete('1.0','end')
@@ -531,6 +567,7 @@ class CardStudio(tk.Tk):
                 self.romdata=raw;self.rompath=selected;self.disk_sha=sha(raw);self.source_kind='unrecognized';self.rom_editable=False
                 self.project=new_editor_project();self.baseline_path=None;self.experimental_var.set(False);self.loaded_card_id=None;self.art_png=None
                 self.localization_var.set(False)
+                self.sync_rom_language()
                 self._set_fields(False);self.name_var.set('');self.power_var.set('');self.donor_var.set('')
                 self.card_class_var.set('');self.white_card_var.set(False)
                 self.element_var.set('')
@@ -610,7 +647,7 @@ class CardStudio(tk.Tk):
 
     def load_card(self):
         from fixed_localization import MODE,card_text
-        self.localization_var.set(self.project.get('localization')==MODE)
+        self.sync_rom_language()
         if not self.romdata or not self.rom_editable:return
         try:
             id=int(self.id_var.get())
@@ -627,7 +664,7 @@ class CardStudio(tk.Tk):
                 self.card_choice_var.set(card_label(399));self.refresh_effect_details();self.info('ID399 đang trống. Nhấn Tạo card ID399 khi muốn thêm.');return
             baseline=read_card(self.romdata,id);entry=self.project['cards'].get(str(id),{})
             display=dict(baseline)
-            if self.localization_var.get():display.update(card_text(id,entry))
+            if self.project.get('localization'):display.update(card_text(id,entry,self.project['localization']))
             self._set_fields(baseline['editable'])
             self.name_var.set(entry.get('name',display['name']))
             from card_details import effective_metadata

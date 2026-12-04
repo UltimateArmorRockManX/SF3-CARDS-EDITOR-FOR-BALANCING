@@ -1,6 +1,6 @@
 {
   "schema": "sf3-explicit-source-release-v1",
-  "version": "0.1",
+  "version": "0.2",
   "files": [
     ".gitattributes",
     ".gitignore",
@@ -35,6 +35,7 @@
     "CardStudio_M23C01L/CardStudio/legacy/sf3cards.py",
     "CardStudio_M23C01L/CardStudio/legacy/sf3text.py",
     "CardStudio_M23C01L/CardStudio/legacy/sfarc.py",
+    "CardStudio_M23C01L/CardStudio/localization_en_ascii.json",
     "CardStudio_M23C01L/CardStudio/localization_vi_ascii.json",
     "CardStudio_M23C01L/CardStudio/m23_gui.py",
     "CardStudio_M23C01L/CardStudio/m23_state_engine.py",
@@ -137,8 +138,10 @@
     "CardStudio_M23C01L/CardStudio/selected_modifier_editor.py",
     "CardStudio_M23C01L/CardStudio/support_editor.py",
     "CardStudio_M23C01L/CardStudio/terrain_editor.py",
+    "CardStudio_M23C01L/CardStudio/ui_i18n.py",
+    "CardStudio_M23C01L/CardStudio/ui_languages.json",
     "CardStudio_M23C01L/engine_components/CURRENT.json",
-    "CardStudio_M23C01L/engine_components/v125/library.json",
+    "CardStudio_M23C01L/engine_components/v126/library.json",
     "CardStudio_M23C01L/experimental_source/M23C01L/consumed_slot_l09_experimental.s",
     "LICENSE.md",
     "NOTICE",

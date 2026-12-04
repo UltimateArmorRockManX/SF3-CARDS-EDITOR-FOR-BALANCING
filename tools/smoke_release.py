@@ -9,14 +9,22 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--rom',type=Path);args=ap.parse_args()
     from card_studio import CardStudio
     from component_library import ComponentLibrary
+    from ui_i18n import set_language,tr,LANGUAGES
+    from fixed_localization import load_pack,MODE,ENGLISH_MODE
     lib=ComponentLibrary.load();app=CardStudio();app.withdraw()
     try:
         assert app.custom_slot_empty() and app.component_library_pane.library.version==lib.version
         assert app.tabs.tab(app.tab_trial,'state')=='normal'
         assert app.tabs.tab(app.tab_native,'state')=='hidden'
         assert all(' — ' in s for s in app.card_labels)
+        before=json.dumps(app.project,sort_keys=True)
+        for language in LANGUAGES:
+            set_language(language,persist=False)
+            assert app.tabs.tab(app.tab_data,'text')==tr('Dữ liệu card')
+            assert json.dumps(app.project,sort_keys=True)==before
+        assert len(load_pack(MODE)['names'])==len(load_pack(ENGLISH_MODE)['names'])==397
     finally:app.destroy()
-    checks=['Tk startup','current library','Folder visible','native research hidden','English selector','custom399 empty']
+    checks=['Tk startup','current library','Folder visible','native research hidden','English selector','custom399 empty','six offline UI languages','language switch preserves project','English/Vietnamese ROM packs']
     if args.rom:
         from editor_core import prepare_rom,patch_rom,empty_project,offsets
         from card_details import stage_damage

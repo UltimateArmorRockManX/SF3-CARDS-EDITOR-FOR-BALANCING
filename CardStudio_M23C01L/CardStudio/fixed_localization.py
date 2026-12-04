@@ -7,6 +7,8 @@ from legacy.sfarc import SFArc
 from legacy.sf3text import raw_entry,decrypt_msg,msg_records,get_script,rewrite_msg
 
 MODE='vi_ascii_fixed_v1'
+ENGLISH_MODE='en_ascii_fixed_v1'
+MODES={MODE:'localization_vi_ascii.json',ENGLISH_MODE:'localization_en_ascii.json'}
 STATIC='datbin/jpn/mess_static.bin'
 SUB='datbin/jpn/mess_sub.bin'
 PACK=Path(__file__).with_name('localization_vi_ascii.json')
@@ -15,17 +17,19 @@ def digest_text(text):return hashlib.sha256(text.encode('utf-8')).hexdigest()
 
 def validate_mode(project):
     value=project.get('localization')
-    if value is not None and value!=MODE:raise ValueError('Unsupported fixed-text localization pack')
-    return value==MODE
+    if value is not None and (not isinstance(value,str) or value not in MODES):raise ValueError('Unsupported fixed-text localization pack')
+    return value in MODES
 
-@lru_cache(maxsize=1)
-def load_pack():
-    d=json.loads(PACK.read_text(encoding='utf-8'))
-    if d.get('schema')!='sf3-vi-ascii-fixed-v1':raise ValueError('Invalid fixed-text pack')
+@lru_cache(maxsize=2)
+def load_pack(mode=MODE):
+    if mode not in MODES:raise ValueError('Unsupported fixed-text localization pack')
+    d=json.loads(Path(__file__).with_name(MODES[mode]).read_text(encoding='utf-8'))
+    expected='sf3-vi-ascii-fixed-v1' if mode==MODE else 'sf3-en-ascii-fixed-v1'
+    if d.get('schema')!=expected:raise ValueError('Invalid fixed-text pack')
     return d
 
-def card_text(card,entry=None):
-    entry=entry or {};d=load_pack();result={}
+def card_text(card,entry=None,mode=MODE):
+    entry=entry or {};d=load_pack(mode);result={}
     if str(card) in d['names'] and 'name' not in entry:result['name']=d['names'][str(card)]['text']
     for row in d['card_descriptions']:
         if card in row['ids'] and 'description' not in entry:result['description']=row['text'];break
@@ -39,7 +43,7 @@ def _plain(codec,text,columns,rows):
 
 def apply_fixed_text(raw,project,codec):
     if not validate_mode(project):return raw,None
-    pack=load_pack();fs=NDS(raw);changes={};changed=[];kept=0
+    mode=project['localization'];pack=load_pack(mode);fs=NDS(raw);changes={};changed=[];kept=0
     targets=[]
     for key,row in pack['names'].items():
         card=int(key)
@@ -103,7 +107,7 @@ def apply_fixed_text(raw,project,codec):
     final=NDS(result)
     for path in fs.files:
         if path not in replacements and final.get_file(path)!=fs.get_file(path):raise AssertionError('Non-localized resource changed: '+path)
-    return result,dict(mode=MODE,changed_targets=len(changed),already_translated=kept,
+    return result,dict(mode=mode,changed_targets=len(changed),already_translated=kept,
         changed_files=sorted(replacements),story_and_other_files_byte_exact=True,
         menu_commands_variables_symbols_preserved=True,card_overrides_have_priority=True,
         accented_font_added=False,gameplay_timing_tested=False)
