@@ -4,7 +4,7 @@ Labels use translated display variables. Combo boxes keep a separate raw variabl
 so their existing validation and enum mappings continue to see the original values.
 """
 from functools import lru_cache
-import json, os, re, weakref
+import json, os, re, weakref, unicodedata
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -30,8 +30,10 @@ def catalog():
 @lru_cache(maxsize=8)
 def _phrases(language):
     rows=dict(catalog().get('en',{}));rows.update(catalog().get(language,{}))
-    keys=[s for s in rows if len(s.strip())>=2 and any(0x100<=ord(c)<=0x1eff for c in s)]
-    return re.compile('|'.join(re.escape(s) for s in sorted(keys,key=len,reverse=True))),rows
+    # Vietnamese also uses Latin-1 letters (e.g. Mù, Xóa, Tên). Checking
+    # U+0100 and above alone left those labels and f-string fragments behind.
+    keys=[s for s in rows if s.strip() and any(ord(c)>127 and 'LATIN' in unicodedata.name(c,'') and c.isalpha() for c in s)]
+    return re.compile('|'.join(r'(?<!\w)'+re.escape(s)+r'(?!\w)' if len(s.strip())==1 else re.escape(s) for s in sorted(keys,key=len,reverse=True))),rows
 
 def tr(text,language=None):
     if not isinstance(text,str):return text
@@ -210,16 +212,20 @@ def install(language=None):
             if key.isdecimal():key=book.tabs()[int(key)]
             book._i18n_tabs[key]=kw['text'];_notebooks.add(book)
     old_book_add=ttk.Notebook.add;old_book_insert=ttk.Notebook.insert;old_tab=ttk.Notebook.tab
-    def book_add(book,child,**kw):remember_tab(book,child,kw);return old_book_add(book,child,**kw)
-    def book_insert(book,pos,child,**kw):remember_tab(book,child,kw);return old_book_insert(book,pos,child,**kw)
-    def tab(book,tab_id,option=None,**kw):remember_tab(book,tab_id,kw);return old_tab(book,tab_id,option,**kw)
+    def tab_options(kw):
+        # ttk tab/heading commands format options directly; they never call
+        # Misc._options, unlike ordinary widget labels and configure().
+        return dict(kw,text=tr(kw['text'])) if 'text' in kw and not _rendering else kw
+    def book_add(book,child,**kw):remember_tab(book,child,kw);return old_book_add(book,child,**tab_options(kw))
+    def book_insert(book,pos,child,**kw):remember_tab(book,child,kw);return old_book_insert(book,pos,child,**tab_options(kw))
+    def tab(book,tab_id,option=None,**kw):remember_tab(book,tab_id,kw);return old_tab(book,tab_id,option,**tab_options(kw))
     ttk.Notebook.add=book_add;ttk.Notebook.insert=book_insert;ttk.Notebook.tab=tab
     old_heading=ttk.Treeview.heading;old_insert=ttk.Treeview.insert;old_item=ttk.Treeview.item;old_delete=ttk.Treeview.delete
     def heading(tree,column,option=None,**kw):
         if 'text' in kw and not _rendering:
             if not hasattr(tree,'_i18n_headings'):tree._i18n_headings={}
             tree._i18n_headings[column]=kw['text'];_trees.add(tree)
-        return old_heading(tree,column,option,**kw)
+        return old_heading(tree,column,option,**tab_options(kw))
     def tree_insert(tree,parent,index,iid=None,**kw):
         raw={k:kw[k] for k in ('text','values') if k in kw}
         shown={k:tuple(tr(str(v)) for v in value) if k=='values' else tr(value) for k,value in raw.items()}

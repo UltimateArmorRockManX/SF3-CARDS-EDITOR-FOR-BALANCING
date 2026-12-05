@@ -17,6 +17,10 @@ def main():
         assert app.tabs.tab(app.tab_trial,'state')=='normal'
         assert app.tabs.tab(app.tab_native,'state')=='hidden'
         assert all(' — ' in s for s in app.card_labels)
+        # Check first render before any language switch. Re-selecting English
+        # used to hide untranslated ttk tabs and column headings at startup.
+        assert app.tabs.tab(app.tab_data,'text')==tr('Dữ liệu card')
+        assert app.damage_editor.tree.heading('state','text')==tr('Trạng thái')
         before=json.dumps(app.project,sort_keys=True)
         for language in LANGUAGES:
             set_language(language,persist=False)

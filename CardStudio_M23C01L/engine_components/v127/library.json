@@ -1,6 +1,6 @@
 {
   "schema": "sf3-engine-component-library-v1",
-  "version": 126,
+  "version": 127,
   "date": "2026-11-26",
   "baselines": {
     "BA_sha256": "e9864e4c90646afb5a94678d275494c5c127cc43a2e35374bde8b2642281b11c",
@@ -32,7 +32,7 @@
     "BA_constructor_candidates": 26,
     "asset_entries_without_inferred_card_ownership": 2753,
     "existing_backend_components": 157,
-    "evidence_files": 11983,
+    "evidence_files": 11988,
     "sword_fighter_native_variants": 4,
     "sword_fighter_accepted_contacts": 17,
     "fully_classified_cards": 0,
@@ -739,7 +739,8 @@
       "ja",
       "zh-CN"
     ],
-    "default_UI_language": "en"
+    "default_UI_language": "en",
+    "UI_first_render_translation_fixed": true
   },
   "cards": {
     "BA:1": {
@@ -407984,8 +407985,8 @@
     },
     "CardStudio_M23C01L/CardStudio/card_studio.py": {
       "path": "CardStudio_M23C01L/CardStudio/card_studio.py",
-      "sha256": "e896d56ec6a0be33d57176c7fb5f7f99116776657ed6fe1a24c483b195cd7832",
-      "size": 87725
+      "sha256": "7d757a2ac977d292999710e3209d34ec15da7b488b8feedf39db2b8d151d44d5",
+      "size": 87763
     },
     "CardStudio_M23C01L/CardStudio/component_library.py": {
       "path": "CardStudio_M23C01L/CardStudio/component_library.py",
@@ -431249,7 +431250,7 @@
     },
     ".gitignore": {
       "path": ".gitignore",
-      "sha256": "81a0580f27d82cd5216bfb2b9d8785ca7d26c7935a8b0cd1e48cfd929d4226df",
+      "sha256": "4cf6cc1bef0215fc2ba219620f05269869209669579b6a577acbaac62b321046",
       "size": 8861
     },
     "CardStudio_M23C01L/CardStudio/START_WINDOWS.bat": {
@@ -431514,13 +431515,13 @@
     },
     "RELEASE_FILES.json": {
       "path": "RELEASE_FILES.json",
-      "sha256": "ff89686caa53cf9fb45e33b491371f72d27bdde2751b498afa681bd93fcca86c",
+      "sha256": "9c16380e86a9800a1738167191ca02a4203a04011d4d9a5d3ad9e12f916a1ff3",
       "size": 8875
     },
     "RELEASE_NOTES.md": {
       "path": "RELEASE_NOTES.md",
-      "sha256": "307f3cd823ee41ea583223f70a058c8d07ccd62cecc778d2d00bf6943de97182",
-      "size": 2200
+      "sha256": "9e261f96d5fba314a82163f8aef63378b0bcc03a5a1d7df467527605a07a58cc",
+      "size": 2438
     },
     "tools/release_audit.py": {
       "path": "tools/release_audit.py",
@@ -431529,8 +431530,8 @@
     },
     "tools/smoke_release.py": {
       "path": "tools/smoke_release.py",
-      "sha256": "678dcc258cc59d5f4eb302c964fc16cc600f8fafedfda98f7c89f873f444b027",
-      "size": 2732
+      "sha256": "8843d21081076413a7a27383ad216cdedd04bdd05355505fc605e810c569bec5",
+      "size": 3043
     },
     "CardStudio_M23C01L/tests/test_release_ui.py": {
       "path": "CardStudio_M23C01L/tests/test_release_ui.py",
@@ -431649,13 +431650,13 @@
     },
     "CardStudio_M23C01L/CardStudio/ui_i18n.py": {
       "path": "CardStudio_M23C01L/CardStudio/ui_i18n.py",
-      "sha256": "808e2aac9c72b7ed8fb3a7f47046e29ffa9329701b8492de464827bb4d31a6d8",
-      "size": 12808
+      "sha256": "09d5860b84f8d4800dc7a7c1c18d7a05a90cb60f16f5707725b9a11a39498531",
+      "size": 13382
     },
     "CardStudio_M23C01L/CardStudio/ui_languages.json": {
       "path": "CardStudio_M23C01L/CardStudio/ui_languages.json",
-      "sha256": "f337b0ea57d9c5aaa10d26fe201c5c2964ca3ae6bc60c26323b06f739c6f927b",
-      "size": 920645
+      "sha256": "657f29c0078115f87577019cf5f703a701e9d464a40c1bffae4926e5663831fc",
+      "size": 927773
     },
     "tools/build_english_fixed_pack.py": {
       "path": "tools/build_english_fixed_pack.py",
@@ -431664,8 +431665,8 @@
     },
     "tools/build_ui_language_catalogs.py": {
       "path": "tools/build_ui_language_catalogs.py",
-      "sha256": "43a19e7ee104f30a0f58da30efa4325f0c19349073afb52301dd96d855bf87b9",
-      "size": 5483
+      "sha256": "9a1a46f5746c8db5c7ab50497a5c6fbe1b2649b93865e65117baff49f87fb9f6",
+      "size": 5532
     },
     "tools/engine_lab/probe_fixed_text_ui.py": {
       "path": "tools/engine_lab/probe_fixed_text_ui.py",
@@ -431681,6 +431682,31 @@
       "path": "tools/review_ui_language_catalogs.py",
       "sha256": "67e26c98f4235e859b574278df6c6aa78d5820b8a9dd2adf7865e6585fb33a29",
       "size": 4610
+    },
+    "WORK_L09/ui_startup_fix_20261205/CHECKS.json": {
+      "path": "WORK_L09/ui_startup_fix_20261205/CHECKS.json",
+      "sha256": "39f58cb2990fb32b44510dccc84e4aeeed3941f8d9d438519c45a4983d177bf6",
+      "size": 1522
+    },
+    "WORK_L09/ui_startup_fix_20261205/UNTRANSLATED.json": {
+      "path": "WORK_L09/ui_startup_fix_20261205/UNTRANSLATED.json",
+      "sha256": "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f",
+      "size": 4
+    },
+    "EVIDENCE/UI_STARTUP_LANGUAGE_FIX_20261205.json": {
+      "path": "EVIDENCE/UI_STARTUP_LANGUAGE_FIX_20261205.json",
+      "sha256": "d6898faf405efde7796919c331051e8cd8ec5ae43af7b8be4aab3d37f0c8f982",
+      "size": 1380
+    },
+    "tools/fix_ui_missing_labels_20261205.py": {
+      "path": "tools/fix_ui_missing_labels_20261205.py",
+      "sha256": "c702a7f93292c5580ac8dd19d2ca15333d53e2e18765a6557eb358cd104acc74",
+      "size": 2326
+    },
+    "tools/engine_lab/verify_ui_startup_20261205.py": {
+      "path": "tools/engine_lab/verify_ui_startup_20261205.py",
+      "sha256": "483c5fb97fcaabd89ff3ce0661970b4e2f03c3a1fd05104e05b00d5bddf1ae56",
+      "size": 5863
     }
   },
   "boundaries": [
@@ -431689,8 +431715,8 @@
     "All parameter variants retain independent rows and unresolved semantic layers."
   ],
   "parent_library": {
-    "path": "CardStudio_M23C01L/engine_components/v125/library.json",
-    "sha256": "2c6fcce0d12af390f5efbbb878946810f34f9918a05d98d22a843d7f1d368d60"
+    "path": "CardStudio_M23C01L/engine_components/v126/library.json",
+    "sha256": "dce973ceb4474a42c939a19cffe4f0cf68e93a4e5705428900cbc05c6208c882"
   },
   "native_runtime_observations": {
     "BA:78": {

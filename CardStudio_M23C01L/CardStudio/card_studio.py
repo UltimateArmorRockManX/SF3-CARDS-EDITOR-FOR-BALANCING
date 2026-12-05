@@ -306,6 +306,7 @@ class CardStudio(tk.Tk):
         ttk.Button(controls,text='Sao chép mã',command=self.copy_folder_cheat).pack(side='left',padx=6)
         ttk.Button(controls,text='Lưu mã .txt...',command=self.save_folder_cheat).pack(side='left',padx=6)
         self.trial_text=tk.Text(t,wrap='none',height=16,font=('Consolas',10));self.trial_text.pack(fill='both',expand=True)
+        report_text(self.trial_text)
         self.trial_text.insert('1.0','Hãy mở ROM trước, sau đó chọn ID và số lượng để tạo mã.\nMỗi card được cấp chiếm một ô và thay thế card cũ ở ô đó.\n')
 
     def generate_folder_cheat(self):

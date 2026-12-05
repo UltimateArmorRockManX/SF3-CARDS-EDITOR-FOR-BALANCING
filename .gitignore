@@ -16,8 +16,8 @@
 /CardStudio_M23C01L/CardStudio/native_payloads/*
 !/CardStudio_M23C01L/CardStudio/patches/
 /CardStudio_M23C01L/CardStudio/patches/*
-!/CardStudio_M23C01L/engine_components/v126/
-/CardStudio_M23C01L/engine_components/v126/*
+!/CardStudio_M23C01L/engine_components/v127/
+/CardStudio_M23C01L/engine_components/v127/*
 !/CardStudio_M23C01L/experimental_source/M23C01L/
 /CardStudio_M23C01L/experimental_source/M23C01L/*
 !/.gitattributes
@@ -154,7 +154,7 @@
 !/CardStudio_M23C01L/CardStudio/support_editor.py
 !/CardStudio_M23C01L/CardStudio/terrain_editor.py
 !/CardStudio_M23C01L/engine_components/CURRENT.json
-!/CardStudio_M23C01L/engine_components/v126/library.json
+!/CardStudio_M23C01L/engine_components/v127/library.json
 !/CardStudio_M23C01L/experimental_source/M23C01L/consumed_slot_l09_experimental.s
 !/PUSH_GITHUB_RELEASE.md
 !/README.md

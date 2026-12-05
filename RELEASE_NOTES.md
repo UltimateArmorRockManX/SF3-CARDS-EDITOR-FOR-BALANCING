@@ -6,6 +6,9 @@ and private research captures are not included.
 
 ## New in 0.2
 
+- Fixed initial language rendering for tabs and column headings, including newly
+  opened editors. Completed missing short labels and translated the Folder test
+  instructions while keeping the generated Action Replay bytes unchanged.
 - English is the default interface language. A visible selector also offers
   Vietnamese, Spanish, French, Japanese, and Simplified Chinese.
 - Interface language changes apply in the current window and are saved in user
