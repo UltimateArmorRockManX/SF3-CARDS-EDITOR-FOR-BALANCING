@@ -67,16 +67,27 @@ def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
     result['initial_flags']={key:bool(flags&bit) for key,bit in FLAG_FIELDS.items()}
     if library is None:return result
     donor=entry.get('effect_donor',card_id)
-    from native_guard_view import SOURCE_FLAGS,SOURCE_ELEMENT_MASKS
+    from native_guard_view import SOURCE_SNAPSHOTS
     from native_source_program import DONORS
-    if donor in SOURCE_FLAGS and DONORS.get(donor,(None,None,0))[2]==1:
-        source_flags=SOURCE_FLAGS[donor]
+    captured=SOURCE_SNAPSHOTS.get(donor,{})
+    signature=bytearray(visual);signature[8:10]=b'\0\0'
+    if (captured.get('variant')=='BA' and captured.get('before_native_context_filter') is True
+            and DONORS.get(donor,(None,None,0))[2]==1 and source_row in (None,0)
+            and signature.hex()==captured.get('visual_without_power_hex')
+            and effect.hex()==captured.get('effect_hex')):
+        profile=bytes.fromhex(captured['profile_hex'])
+        source_flags=int.from_bytes(profile[8:12],'little')
         from hit_elements import ELEMENT_BITS
-        if 'element' not in entry:result['source_elements']=[key for key,bit in ELEMENT_BITS.items() if SOURCE_ELEMENT_MASKS[donor]&bit]
+        if 'element' not in entry:result['source_elements']=[key for key,bit in ELEMENT_BITS.items() if profile[2]&bit]
         for name,mask in FLAG_FIELDS.items():
             if name in entry.get('card_attributes',{}):continue
             active=source_flags&mask
             result['source_flags'][name]=bool(active) if active in (0,mask) else 'Một phần'
+        from native_per_hit import EFFECT_FIELDS
+        for name,(slot,field,limit) in EFFECT_FIELDS.items():
+            value=int.from_bytes(profile[16+slot*2:18+slot*2],'little')
+            if value<=limit:result['effects'][name]={field:value}
+        result['source_profile_scope']='captured_native_input_before_context'
     def contract(key):
         try:return library.component(key).get('contract',{})
         except (ValueError,KeyError):return {}
@@ -181,6 +192,8 @@ def describe_card(data, card_id, project, library=None):
         field=EFFECT_FIELDS[name][1];value=setting[field]
         shown=f'cấp {value}' if field=='level' else f'{value} ô' if field=='distance_cells' else f'{value} nhịp trạng thái'
         lines.append(f'{EFFECT_NAMES[name]} theo mẫu đã phân tích: {shown}.')
+    if inherited.get('source_profile_scope'):
+        lines.append('Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.')
     init_lines=[]
     if code=='CRBJ':
         desc=ba_descriptor_template(bytes(visual),effect,card_id)

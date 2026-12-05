@@ -9,6 +9,10 @@ and private research captures are not included.
 - Fixed initial language rendering for tabs and column headings, including newly
   opened editors. Completed missing short labels and translated the Folder test
   instructions while keeping the generated Action Replay bytes unchanged.
+- Reconnected captured native hit inputs for 47 Black Ace cards, including the
+  Cannon family and Plasma Gun. Readback is checked against the card metadata;
+  untouched forms retain inheritance. Captured zero requests are distinguished
+  from unknown values and do not establish every possible battle outcome.
 - English is the default interface language. A visible selector also offers
   Vietnamese, Spanish, French, Japanese, and Simplified Chinese.
 - Interface language changes apply in the current window and are saved in user

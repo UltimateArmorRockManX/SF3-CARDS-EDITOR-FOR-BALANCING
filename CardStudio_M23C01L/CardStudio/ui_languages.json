@@ -1194,7 +1194,8 @@
       "phía sau": "behind",
       "ô": "panel",
       "Damage trong ROM: ": "ROM damage: ",
-      "Gây khựng": "Flinch"
+      "Gây khựng": "Flinch",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation."
     },
     "es": {
       "\n\nCẢNH BÁO: ID400–406 CHƯA ĐƯỢC CHỨNG MINH HOẠT ĐỘNG TRONG GAME.": "\n\n\n\nADVERTENCIA: NO SE HA DEMOSTRADO QUE ID400–406 FUNCIONE EN EL JUEGO.",
@@ -2377,7 +2378,8 @@
       "Xóa": "Eliminar",
       "hàng pha native": "filas de fase nativa",
       "phía sau": "detrás",
-      "ô": "panel"
+      "ô": "panel",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "Se muestran las entradas nativas antes del filtro de contexto; 0 indica que esta muestra no solicita el efecto, no una garantía universal."
     },
     "fr": {
       "\n\nCẢNH BÁO: ID400–406 CHƯA ĐƯỢC CHỨNG MINH HOẠT ĐỘNG TRONG GAME.": "\n\n\n\nAVERTISSEMENT : ID400–406 NE FONCTIONNE PAS DANS LE JEU.",
@@ -3560,7 +3562,8 @@
       "Xóa": "Supprimer",
       "hàng pha native": "lignes de phase native",
       "phía sau": "derrière",
-      "ô": "case"
+      "ô": "case",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "Les entrées natives sont affichées avant filtrage du contexte ; 0 signifie aucune demande dans cet échantillon, sans garantie pour tous les combats."
     },
     "ja": {
       "\n\nCẢNH BÁO: ID400–406 CHƯA ĐƯỢC CHỨNG MINH HOẠT ĐỘNG TRONG GAME.": "\n\n\n\n警告: ID400–406 はゲームで動作することが証明されていません。",
@@ -4743,7 +4746,8 @@
       "Xóa": "削除",
       "hàng pha native": "ネイティブフェーズ行",
       "phía sau": "後方",
-      "ô": "パネル"
+      "ô": "パネル",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "記録済みのネイティブ入力を状況フィルターの前に表示します。0はこのサンプルで要求なしを示し、すべての戦況を保証しません。"
     },
     "zh-CN": {
       "\n\nCẢNH BÁO: ID400–406 CHƯA ĐƯỢC CHỨNG MINH HOẠT ĐỘNG TRONG GAME.": "\n\n\n\n警告：ID400–406 尚未证明可以在游戏中使用。",
@@ -5926,7 +5930,8 @@
       "Xóa": "删除",
       "hàng pha native": "原生阶段行",
       "phía sau": "后方",
-      "ô": "格"
+      "ô": "格",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "显示上下文过滤前已记录的原生命中输入；0 表示此样本中没有请求，不代表所有战斗情况。"
     },
     "vi": {
       "Language": "Ngôn ngữ",
@@ -5935,7 +5940,8 @@
       "English": "Tiếng Anh",
       "Vietnamese (ASCII)": "Tiếng Việt (không dấu)",
       "Description (in-game card preview: 3 lines, 12 characters per line)": "Mô tả (khung trong game: 3 dòng, 12 ký tự/dòng)",
-      "White vẫn thuộc Standard / Mega / Giga; được chọn tự do khi không bị đè trong Custom.": "White vẫn thuộc Standard / Mega / Giga; được chọn tự do khi không bị đè trong Custom."
+      "White vẫn thuộc Standard / Mega / Giga; được chọn tự do khi không bị đè trong Custom.": "White vẫn thuộc Standard / Mega / Giga; được chọn tự do khi không bị đè trong Custom.",
+      "Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.": "Hiển thị yêu cầu nguồn đòn đã ghi nhận trước khi game lọc theo ngữ cảnh; 0 là không có yêu cầu ở mẫu này, không bảo đảm cho mọi tình huống."
     }
   },
   "notes": "Offline UI catalogs. Machine-assisted initial translations; terminology and primary controls reviewed. Technical identifiers and user data remain unchanged.",

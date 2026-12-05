@@ -82,6 +82,10 @@ Known inherited values appear in the forms. An unknown value is not treated as
 zero, and opening a form does not silently turn inherited behavior into an
 override. Mixed values in a multi-hit selection stay unset until you edit them.
 
+Captured native hit inputs describe requests before the game applies context
+filters. A shown zero means no request in that captured source; it is not a
+promise about every possible battle interaction. Unmapped rows stay unknown.
+
 Compiling native effect programs also requires LLVM's `clang`, `ld.lld`,
 `llvm-objcopy`, and `llvm-nm` on `PATH`. Install that toolchain separately.
 
