@@ -22,7 +22,7 @@ from sf3cardmeta import CardVisualStats, CardEffectCandidate
 from bps import create_patch, apply_patch
 from native_composite import validate_config as validate_native_config, apply_native
 from action_pipeline import verify_project_binding
-from native_per_hit import project_spec as per_hit_spec, apply_native_per_hit, EFFECT_FIELDS, FLAG_FIELDS, FLINCH_SEMANTICS, KNOCKBACK_SEMANTICS, GUARD_REMOVAL_FIELDS, GUARD_REMOVAL_SEMANTICS
+from native_per_hit import project_spec as per_hit_spec, apply_native_per_hit, EFFECT_FIELDS, FLAG_FIELDS, FLINCH_SEMANTICS, KNOCKBACK_SEMANTICS, GUARD_REMOVAL_FIELDS, GUARD_REMOVAL_SEMANTICS, effect_minimum
 
 ORIGINAL_SHA256={
     'CRBJ':'64ff3011d41dbcb56990f355254fe765c5088daf2915f695e31420114356743a',
@@ -359,7 +359,7 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
     selected_specs=selected_modifier_spec(project);selected_audit=None;bundle_audit=None
     if isinstance(data,LayoutROM) and (utility_specs or authored_specs or selected_specs):
         raise ValueError('Bố cục này cho phép sửa dữ liệu card; biên dịch chương trình native cần ROM nền và project đã xác minh.')
-    if sum(bool(p) for p in [source_specs,utility_specs,authored_specs])>1:
+    if sum(bool(p) for p in [source_specs,utility_specs,authored_specs])>1 or code=='CRRJ' and selected_specs and any([source_specs,utility_specs,authored_specs]):
         from native_module_bundle import build_module as build_bundle
         raw,bundle_audit=build_bundle(data,raw,source_specs,utility_specs,authored_specs,selected_specs)
     elif authored_specs:
@@ -381,7 +381,7 @@ def patch_rom(data:bytes, project:dict)->tuple[bytes,dict]:
                 'knockback_semantics':KNOCKBACK_SEMANTICS,
                 'guard_removal_flags':{name:hex(mask) for name,mask in GUARD_REMOVAL_FIELDS.items()},
                 'guard_removal_semantics':GUARD_REMOVAL_SEMANTICS,
-                'supported_effects':{name:{'slot':slot,'parameter':field,'maximum':limit}
+                'supported_effects':{name:{'slot':slot,'parameter':field,'minimum':effect_minimum(name),'maximum':limit}
                                      for name,(slot,field,limit) in EFFECT_FIELDS.items()},
                 'effect_semantics':'Per-projectile native source requests; target immunity, priority, refresh and context remain native. Null inherits; zero clears only that source request.',
                 'inheritance':'Native setup first; only explicit per-projectile fields overridden',

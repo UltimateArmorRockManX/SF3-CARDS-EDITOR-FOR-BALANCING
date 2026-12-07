@@ -77,8 +77,15 @@ utility_program_{index}:
     return text+helpers+data
 
 def source_assembly(baseline):
-    b,_,o=overlay8(baseline);at=o+0x0217d464-b
-    callbacks=list(struct.unpack_from('<40I',baseline,at))
+    if baseline[12:16]==b'CRRJ':
+        from native_variant import NativeLayout
+        layout=NativeLayout('RJ');at=layout.position(baseline,0x217d464)
+        callbacks=list(layout.profile['authored_source_callbacks'])
+        if [layout.address(v) if v else 0 for v in callbacks]!=list(struct.unpack_from('<40I',baseline,at)):
+            raise ValueError('RJ native source callbacks changed')
+    else:
+        b,_,o=overlay8(baseline);at=o+0x0217d464-b
+        callbacks=list(struct.unpack_from('<40I',baseline,at))
     if baseline[at+0xa0:at+0xa8]!=bytes(8):raise ValueError('Native source table boundary signature changed')
     callbacks[0x50//4]='authored_source_setup';callbacks[0x64//4]='authored_source_update'
     table='.align 2\nauthored_source_vtable:\n'+''.join('.word '+(hex(v) if isinstance(v,int) else v)+'\n' for v in callbacks)+'.word 0,0\n'

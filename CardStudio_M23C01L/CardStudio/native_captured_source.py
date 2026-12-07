@@ -343,6 +343,7 @@ def captured_source(programs):
         if family=='slash':selected=shared_slash
         if not selected:continue
         if FAMILIES[family].get('piranha_lineage'):continue
+        if FAMILIES[family].get('trap_counter_rows') or FAMILIES[family].get('bomblyzer_rows'):continue
         if FAMILIES[family].get('count_bomb_lineage'):continue
         if FAMILIES[family].get('typed_profile_parent_source'):continue
         if FAMILIES[family].get('typed_parent_slash_source'):
@@ -489,6 +490,12 @@ def captured_source(programs):
         if not any(h['address']==0x0213ef2c for h in hooks):
             source+=source_wrapper('cannon')
             hooks.append(dict(address=0x0213ef2c,original=ORIGINAL,symbol='source_cannon_wrapper'))
+    if any(FAMILIES[p['family']].get('trap_counter_rows') for p in programs):
+        from native_trap_source import render as trap_render
+        source,hooks=trap_render(programs,source,hooks,phase_baselines)
+    if any(p['family']=='bomblyzer' for p in programs):
+        from native_bomblyzer import render_sources
+        source,hooks=render_sources(programs,source,hooks,phase_baselines)
     source+=release_wrapper(phase_baselines)
     if deferred_hooks_required(programs):
         from native_source_installer import finalizer_source,FINALIZER_HOOK,FINALIZER_ORIGINAL

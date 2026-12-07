@@ -227,6 +227,9 @@ def inspect_module(raw):
     fs=NDS(raw)
     if 'mod/sf3_module.bin' not in fs.files:return None
     meta=json.loads(fs.get_file('mod/sf3_module.json').decode('utf-8'))
+    if meta.get('variant')=='RJ':
+        from native_rj_module import inspect_module as inspect_rj
+        return inspect_rj(raw,fs,meta)
     if meta.get('mode')=='m23_source_programs':
         from native_source_program import inspect_source_module
         return inspect_source_module(raw,fs,meta)

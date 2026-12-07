@@ -64,6 +64,16 @@ def project_spec(project):
     if any(isinstance(e,dict) and isinstance(e.get('advanced'),dict) and e['advanced'].get('status') in other for e in project['cards'].values()):raise ValueError('Authored actions cannot share another native module allocation')
     return validate_programs(programs)
 
+def current_values(raw,card_id,entry):
+    if entry.get('advanced') is not None:return None
+    from native_module import inspect_module
+    module=inspect_module(raw)
+    if not module:return None
+    rows=module.get('programme_groups',{}).get('authored',[]) if module.get('mode')=='m23_native_module_bundle' else module.get('programs',[]) if module.get('mode')==MODE else []
+    p=next((p for p in rows if p['card_id']==card_id),None)
+    if p is None:return None
+    return dict(status=STATUS,finish_tick=p['finish_tick'],steps=deepcopy(p['steps']))
+
 def action_source(programs,baseline=None):
     from native_authored_source import has_sources,step_source,source_assembly
     from native_conditional_drain import has_drains,assembly as drain_assembly
@@ -243,6 +253,9 @@ authored_update_done:
     return source+functions+f'\n.align 2\nauthored_context: .space {48 if emitted else 16}\nauthored_context_end:\n'+installer_source(len(HOOKS))
 
 def build_module(baseline,prepared,programs,reserve=0x4000):
+    if baseline[12:16]==b'CRRJ':
+        from native_rj_module import build_module as build_rj
+        return build_rj(baseline,prepared,programs,style='authored',reserve=reserve)
     from native_field_effect import guard_native_code
     guard_native_code(baseline,prepared,programs)
     if hashlib.sha256(baseline).hexdigest()!=M13_BA:raise ValueError('Exact owned BA M13 required')

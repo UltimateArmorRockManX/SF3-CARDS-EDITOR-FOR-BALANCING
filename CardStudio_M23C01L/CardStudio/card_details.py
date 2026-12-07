@@ -12,7 +12,7 @@ FLAG_NAMES = ('Tạo nhấp nháy sau hit', 'Xuyên nhấp nháy đang có', 'G�
     'Gỡ chống mù / lú', 'Gỡ chống hút / đẩy lùi')
 EFFECT_NAMES = {'paralysis':'Tê liệt', 'blind':'Mù', 'confuse':'Lú lẫn',
     'freeze':'Đóng băng', 'bubble':'Bong bóng', 'gravity':'Lực hút',
-    'hp_bug':'HP Bug', 'knockback':'Đẩy lùi'}
+    'hp_bug':'HP Bug', 'knockback':'Đẩy / kéo'}
 
 
 def inspect_rom(data):
@@ -50,6 +50,64 @@ def effective_metadata(data,card_id,entry):
     return visual,effect,power
 
 
+def _source_visual_matches(visual,snapshot):
+    """Class/color are independent of the native per-hit input descriptor."""
+    try:expected=bytearray.fromhex(snapshot.get('visual_without_power_hex',''))
+    except (TypeError,ValueError):return False
+    if len(expected)!=16:return False
+    actual=bytearray(visual)
+    for value in (actual,expected):
+        value[0]&=0x1c # Preserve the primary element; ignore class/color only.
+        value[8:10]=bytes(2)
+    return actual==expected
+
+
+def native_row_usage(data,card_id,entry,library):
+    """Return a proven original variant's row plan, or leave every slot open.
+
+    Capacity belongs to the shared backend ABI. It does not establish which
+    rows a particular native producer can emit. Changed producers and unknown
+    layouts must never inherit an exclusion from the original variant.
+    """
+    if library is None:return None
+    code=verify_rom(data)
+    if code not in ('CRBJ','CRRJ'):return None
+    if code=='CRRJ':
+        from native_rj_module import native_engine_matches
+        if not native_engine_matches(data):return None
+    from native_source_program import DONORS
+    donor=entry.get('effect_donor',card_id)
+    if donor not in DONORS:return None
+    family,_,capacity=DONORS[donor]
+    try:
+        contract=library.component('hit.source.'+family).get('contract',{})
+        plan=contract.get('native_row_usage_by_donor',{}).get(str(donor))
+        if not isinstance(plan,dict) or plan.get('row_capacity')!=capacity:return None
+        active=plan.get('active_rows')
+        if (not isinstance(active,list) or not active or
+                any(type(i) is not int or not 0<=i<capacity for i in active) or
+                active!=sorted(set(active))):return None
+        _,effect,_=effective_metadata(data,card_id,entry)
+        if effect.hex()!=plan.get('effect_hex'):return None
+        guards=contract.get('native_row_usage_code_guards',[])
+        if not guards:return None
+        if code=='CRRJ':
+            from native_rj_module import row_usage_guards_match
+            if not row_usage_guards_match(data,guards):return None
+            return dict(active_rows=list(active),unused_rows=[i for i in range(capacity) if i not in active],
+                row_capacity=capacity,scope='equivalent_RJ_variant_with_verified_producer_bytes')
+        from native_composite import overlay8
+        import hashlib
+        base,size,start=overlay8(data)
+        for guard in guards:
+            address=int(guard['address'],16);length=guard['size'];offset=address-base
+            if type(length) is not int or length<=0 or not 0<=offset<=size-length:return None
+            if hashlib.sha256(data[start+offset:start+offset+length]).hexdigest()!=guard['sha256']:return None
+        return dict(active_rows=list(active),unused_rows=[i for i in range(capacity) if i not in active],
+            row_capacity=capacity,scope='original_native_variant_with_verified_producer_bytes')
+    except (ValueError,KeyError,TypeError,IndexError):return None
+
+
 def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
     """Display inherited inputs, without asserting unclassified final hit values.
 
@@ -62,32 +120,87 @@ def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
     initial=[] if primary==0 else [list(ELEMENT_BITS)[primary-1]] if 1<=primary<=4 else None
     attrs=effective_card_attributes(data,verify_rom(data),card_id,entry)
     result=dict(power=power,effects={},initial_flags=attrs,source_flags={},initial_elements=initial)
-    if verify_rom(data)!='CRBJ':return result
+    code=verify_rom(data)
+    if code=='CRRJ':
+        from native_rj_module import native_engine_matches
+        if not native_engine_matches(data):return result
+    elif code!='CRBJ':return result
     flags=int.from_bytes(ba_descriptor_template(bytes(visual),effect,card_id)[20:24],'little')
     result['initial_flags']={key:bool(flags&bit) for key,bit in FLAG_FIELDS.items()}
     if library is None:return result
     donor=entry.get('effect_donor',card_id)
-    from native_guard_view import SOURCE_SNAPSHOTS
+    from native_guard_view import SOURCE_SNAPSHOTS,SOURCE_ROW_SNAPSHOTS,SOURCE_LINEAGE_SNAPSHOTS,SOURCE_NATIVE_ID_SNAPSHOTS
     from native_source_program import DONORS
-    captured=SOURCE_SNAPSHOTS.get(donor,{})
-    signature=bytearray(visual);signature[8:10]=b'\0\0'
-    if (captured.get('variant')=='BA' and captured.get('before_native_context_filter') is True
-            and DONORS.get(donor,(None,None,0))[2]==1 and source_row in (None,0)
-            and signature.hex()==captured.get('visual_without_power_hex')
-            and effect.hex()==captured.get('effect_hex')):
-        profile=bytes.fromhex(captured['profile_hex'])
-        source_flags=int.from_bytes(profile[8:12],'little')
+    if donor in DONORS and source_row is not None and (
+            type(source_row) is not int or not 0<=source_row<DONORS[donor][2]):
+        return result
+    usage=native_row_usage(data,card_id,entry,library)
+    if usage:
+        result['native_row_usage']=usage
+        if source_row in usage['unused_rows']:
+            result['source_row_usage']='not_used_by_native_variant'
+            return result
+    rows=SOURCE_LINEAGE_SNAPSHOTS.get(donor,SOURCE_ROW_SNAPSHOTS.get(donor))
+    if rows is None:rows=SOURCE_NATIVE_ID_SNAPSHOTS.get(donor)
+    if rows is None:
+        single=SOURCE_SNAPSHOTS.get(donor)
+        rows=[single] if single and DONORS.get(donor,(None,None,0))[2]==1 else []
+    if isinstance(rows,dict):
+        # Sparse evidence fills only its exact source rows. A card-wide view
+        # must not extrapolate sampled rows to unobserved native slots.
+        active=usage['active_rows'] if usage else list(range(DONORS[donor][2]))
+        captured_rows=([rows[source_row]] if type(source_row) is int and source_row in rows else
+            [rows[i] for i in active] if source_row is None and all(i in rows for i in active) else [])
+    else:
+        captured_rows=rows if source_row is None else [rows[source_row]] if type(source_row) is int and 0<=source_row<len(rows) else []
+    if captured_rows and all(
+            captured.get('variant')=='BA' and (captured.get('before_native_context_filter') is True
+                or captured.get('profile_stage')=='native_profile_after_update_before_authored_override')
+            and _source_visual_matches(visual,captured)
+            and effect.hex()==captured.get('effect_hex') for captured in captured_rows):
+        profiles=[bytes.fromhex(captured['profile_hex']) for captured in captured_rows]
         from hit_elements import ELEMENT_BITS
-        if 'element' not in entry:result['source_elements']=[key for key,bit in ELEMENT_BITS.items() if profile[2]&bit]
+        element_masks={profile[2] for profile in profiles}
+        if 'element' not in entry and len(element_masks)==1:
+            result['source_elements']=[key for key,bit in ELEMENT_BITS.items() if profiles[0][2]&bit]
         for name,mask in FLAG_FIELDS.items():
             if name in entry.get('card_attributes',{}):continue
-            active=source_flags&mask
+            values={int.from_bytes(profile[8:12],'little')&mask for profile in profiles}
+            if len(values)!=1:
+                result.setdefault('mixed_source_flags',[]).append(name)
+                continue # A card-wide report must not borrow the first hit.
+            active=values.pop()
             result['source_flags'][name]=bool(active) if active in (0,mask) else 'Một phần'
-        from native_per_hit import EFFECT_FIELDS
+        from native_per_hit import EFFECT_FIELDS,decode_effect_request
         for name,(slot,field,limit) in EFFECT_FIELDS.items():
-            value=int.from_bytes(profile[16+slot*2:18+slot*2],'little')
-            if value<=limit:result['effects'][name]={field:value}
-        result['source_profile_scope']='captured_native_input_before_context'
+            values={int.from_bytes(profile[16+slot*2:18+slot*2],'little') for profile in profiles}
+            if len(values)!=1:
+                result.setdefault('mixed_source_effects',[]).append(name)
+                continue
+            value=decode_effect_request(name,values.pop())
+            if value is not None:result['effects'][name]={field:value}
+        fixed_powers={captured.get('fixed_power') for captured in captured_rows}
+        if len(fixed_powers)==1 and type(next(iter(fixed_powers))) is int:
+            result['power']=fixed_powers.pop();result['power_input_kind']='native_fixed_source'
+        stages={captured.get('profile_stage','raw_native_input_before_context') for captured in captured_rows}
+        result['source_profile_scope']=('captured_native_input_before_context' if stages=={'raw_native_input_before_context'}
+            else 'captured_native_profile_after_update_before_authored_override')
+        observed=sorted({context for captured in captured_rows for context in captured.get('observed_contexts',[])})
+        if observed:result['source_observation_contexts']=observed
+        # A sampled trigger is not an unconditional native default. Keep
+        # classified conditional inputs visible without pinning that sample.
+        for captured in captured_rows:
+            for field in ('flags','effects'):
+                conditional=captured.get('conditional_source_'+field,{})
+                if conditional:
+                    result.setdefault('conditional_source_'+field,{}).update(conditional)
+                    for name in conditional:result['source_flags' if field=='flags' else 'effects'].pop(name,None)
+            for field in ('elements','power'):
+                conditional=captured.get('conditional_source_'+field)
+                if conditional:
+                    result['conditional_source_'+field]=conditional
+                    result.pop('source_elements' if field=='elements' else 'power',None)
+                    if field=='power':result['power_input_kind']='native_conditional_source'
     def contract(key):
         try:return library.component(key).get('contract',{})
         except (ValueError,KeyError):return {}
@@ -120,6 +233,11 @@ def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
         set_effect('gravity',corvus.get('native_gravity_ticks'))
     family_contract=contract('hit.source.'+family) if family else {}
     fixed=family_contract.get('fixed_native_input_power_by_row',{}).get(str(source_row)) if type(source_row) is int else None
+    if type(source_row) is int:
+        if source_row in family_contract.get('row_roles',{}).get('gravity_emissions',[]):
+            fixed=family_contract.get('native_child_power',fixed)
+        if family=='skull_arrow' and 3<=source_row<DONORS[donor][2]:
+            fixed=family_contract.get('child_default_power',fixed)
     if donor in family_contract.get('donor_ids',[]) and type(fixed) is int and 0<=fixed<=65535:
         result['power']=fixed
         result['power_input_kind']='native_fixed_source'
@@ -132,8 +250,7 @@ def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
         # No selected row means no assertion of common input across rows.
         snapshot=member[source_row] if type(source_row) is int and 0<=source_row<len(member) else {}
     if snapshot.get('variant')=='BA' and snapshot.get('before_native_context_filter') is True:
-        signature=bytearray(visual);signature[8:10]=b'\0\0'
-        if signature.hex()==snapshot.get('visual_without_power_hex') and effect.hex()==snapshot.get('effect_hex'):
+        if _source_visual_matches(visual,snapshot) and effect.hex()==snapshot.get('effect_hex'):
             try:profile=bytes.fromhex(snapshot.get('profile_hex',''))
             except (ValueError,TypeError):profile=b''
             if len(profile)==32:
@@ -143,14 +260,40 @@ def native_hit_values(data,card_id,entry,library=None,*,source_row=None):
                     active=source_flags&mask
                     result['source_flags'][name]=bool(active) if active in (0,mask) else 'Một phần'
                 if 'element' not in entry:result['source_elements']=[name for name,bit in ELEMENT_BITS.items() if profile[2]&bit]
-                # Only explicit reviewed producer defaults are numeric. A
-                # generic descriptor zero is never evidence of source zero.
-                from native_per_hit import EFFECT_FIELDS
+                # This is a reviewed captured source vector, not a generic
+                # descriptor. Decode missing requests while preserving known
+                # producer values (e.g. Corvus gravity added after setup).
+                from native_per_hit import EFFECT_FIELDS,decode_effect_request,effect_value_valid
+                for name,(slot,field,limit) in EFFECT_FIELDS.items():
+                    value=decode_effect_request(name,int.from_bytes(profile[16+slot*2:18+slot*2],'little'))
+                    if name not in result['effects'] and value is not None:
+                        result['effects'][name]={field:value}
                 defaults=snapshot.get('effect_defaults',family_contract.get('native_source_effect_defaults',{}))
                 for name,value in defaults.items():
                     if name not in EFFECT_FIELDS:continue
                     _,field,limit=EFFECT_FIELDS[name]
-                    if type(value) is int and 0<=value<=limit:result['effects'][name]={field:value}
+                    if effect_value_valid(name,value):result['effects'][name]={field:value}
+    # Rolling Nuts' native Up child copies its parent's payload before its own
+    # overrides. Read explicitly authored upstream fields as inherited inputs;
+    # they must not turn the untouched child into a second fixed override.
+    advanced=entry.get('advanced') or {}
+    if family=='rolling_nuts' and source_row==1 and family_contract.get('child_native_profile_inherits_modified_root') is True and isinstance(advanced,dict) and advanced.get('status')=='EXPERIMENTAL_NATIVE_SOURCE_PROGRAM' and advanced.get('family')==family:
+        hits=(advanced.get('multi_hit') or {}).get('hits',[])
+        parent=hits[0] if hits and isinstance(hits[0],dict) else {}
+        inherited_fields=[]
+        if type(parent.get('power')) is int and 0<=parent['power']<=1000:
+            result['power']=parent['power'];result['power_input_kind']='parent_source';inherited_fields.append('power')
+        for name in FLAG_FIELDS:
+            if type(parent.get(name)) is bool:result['source_flags'][name]=parent[name];inherited_fields.append(name)
+        from native_per_hit import EFFECT_FIELDS,effect_value_valid
+        for name,setting in (parent.get('effects') or {}).items():
+            if name not in EFFECT_FIELDS or not isinstance(setting,dict):continue
+            field=EFFECT_FIELDS[name][1];value=setting.get(field)
+            if effect_value_valid(name,value):result['effects'][name]={field:value};inherited_fields.append('effects.'+name)
+        if isinstance(parent.get('elements'),list) and all(name in ELEMENT_BITS for name in parent['elements']):
+            result['source_elements']=list(dict.fromkeys(parent['elements']))
+            inherited_fields.append('elements')
+        if inherited_fields:result['upstream_inheritance']=dict(source_row=0,fields=inherited_fields)
     return result
 
 
@@ -161,7 +304,7 @@ def describe_card(data, card_id, project, library=None):
     visual,effect,power=effective_metadata(data,card_id,entry)
     original=int.from_bytes(data[a+8:a+10],'little')
     threshold=None
-    if code=='CRBJ' and donor in (114,115,116,197,310) and not entry.get('advanced'):
+    if code in ('CRBJ','CRRJ') and donor in (114,115,116,197,310) and not entry.get('advanced'):
         from native_card_parameters import threshold_values
         try:threshold=threshold_values(data,card_id,entry)['threshold_hp']
         except ValueError:pass
@@ -177,7 +320,13 @@ def describe_card(data, card_id, project, library=None):
     lines.insert(3,'Thuộc tính trong dữ liệu card: '+(' + '.join(label for key,label in ATTRIBUTE_LABELS.items() if attributes[key]) or 'Không có Kiếm / Gió / Break'))
     if kind['white_card']:lines.insert(2,'White được chọn tự do khi không bị đè; cơ chế Support Use / Single Use của card bị đè vẫn theo game.')
     inherited=native_hit_values(data,card_id,entry,library)
+    if inherited.get('conditional_source_power'):lines.append(inherited['conditional_source_power'])
+    if inherited.get('conditional_source_elements'):lines.append(inherited['conditional_source_elements'])
+    for name,text in inherited.get('conditional_source_effects',{}).items():lines.append(EFFECT_NAMES[name]+': '+text)
     selection_values=entry.get('selected_modifier')
+    if selection_values is None:
+        from native_selected_modifier import current_values as stored_selection
+        selection_values=stored_selection(data,card_id,entry)
     if selection_values is None and library:
         try:selection_values=library.component('interaction.selection.modifier_element_condition')['contract'].get('native_editor_presets',{}).get(str(donor))
         except (ValueError,KeyError):pass
@@ -192,10 +341,16 @@ def describe_card(data, card_id, project, library=None):
         field=EFFECT_FIELDS[name][1];value=setting[field]
         shown=f'cấp {value}' if field=='level' else f'{value} ô' if field=='distance_cells' else f'{value} nhịp trạng thái'
         lines.append(f'{EFFECT_NAMES[name]} theo mẫu đã phân tích: {shown}.')
+    for name in inherited.get('mixed_source_effects',[]):
+        lines.append(f'{EFFECT_NAMES[name]}: Khác nhau theo nguồn đòn; chọn hàng tương ứng để xem giá trị.')
     if inherited.get('source_profile_scope'):
-        lines.append('Captured native hit inputs are shown before context filtering; 0 means no request in this sampled source, not a guarantee for every combat situation.')
+        lines.append('Đây là giá trị nguồn đòn đã quan sát, trước phần chỉnh sửa. Số 0 nghĩa là không yêu cầu hiệu ứng trong mẫu này; kết quả còn tùy bối cảnh trận đấu.')
     init_lines=[]
-    if code=='CRBJ':
+    descriptor_readable=code=='CRBJ'
+    if code=='CRRJ':
+        from native_rj_module import native_engine_matches
+        descriptor_readable=native_engine_matches(data)
+    if descriptor_readable:
         desc=ba_descriptor_template(bytes(visual),effect,card_id)
         flags=int.from_bytes(desc[20:24],'little')
         init_lines+=['', 'Cờ ở bước khởi tạo card (đọc từ dữ liệu hiện tại):']
@@ -204,8 +359,9 @@ def describe_card(data, card_id, project, library=None):
         init_lines.append('Nguồn đòn có thể đổi các cờ này sau khởi tạo; chưa coi đây là giá trị cuối của mọi hit.')
         lines+=['','Cờ theo nguồn đòn đã phân tích (trước xử lý điều kiện của game):']
         for key,name in zip(FLAG_FIELDS,FLAG_NAMES):
-            value=inherited['source_flags'].get(key)
-            text='Bật' if value is True else 'Tắt' if value is False else value or 'Chưa phân loại cho phần đòn này'
+            value=inherited.get('conditional_source_flags',{}).get(key,inherited['source_flags'].get(key))
+            text=('Khác nhau theo nguồn đòn; chọn hàng tương ứng để xem giá trị.' if key in inherited.get('mixed_source_flags',[]) else
+                'Bật' if value is True else 'Tắt' if value is False else value or 'Chưa phân loại cho phần đòn này')
             lines.append(f'• {name}: {text}')
         lines.append('Các nhóm mù/lú và hút/đẩy có nhiều bit riêng; “Một phần” không có nghĩa cả nhóm đều bật. Game vẫn xét ngữ cảnh trước va chạm.')
     if library and 1<=donor<=397:
@@ -302,17 +458,17 @@ def describe_card(data, card_id, project, library=None):
                 except ValueError:lines.append('Mu Rejection: chưa xác nhận được thông số native hiện tại.')
                 else:lines.append(f"Mu Rejection hiện tại: {mu['duration_ticks']} lần cập nhật native; bộ đếm duy trì riêng. Có thể chỉnh thời lượng trong form hỗ trợ; không phải damage hay iframe từng hit.")
             elif donor in (124,205) and any(c['id']=='utility.field_object' for c in components):
-                from native_field_objects import native_values,KINDS
-                try:obj=native_values(data,donor)
+                from native_field_objects import current_values as object_values,KINDS
+                try:obj=object_values(data,card_id,entry)
                 except ValueError:lines.append('Thông số vật thể: chưa xác nhận được ABI hiện tại.')
                 else:
                     v=KINDS[obj['kind']]
-                    lines.append(f"{english_name(donor)}: tạo vật thể ngay phía trước; {v['hp']} HP, {v['duration_ticks']} lần cập nhật native. Có thể chỉnh loại và vị trí tạo trong form hỗ trợ; HP/thời lượng hiện chỉ đọc.")
+                    lines.append(f"{english_name(donor)}: HP {obj.get('hp',v['hp'])}; duration {obj.get('duration_ticks',v['duration_ticks'])} native updates; relative column {obj['column_offset']}, forward {obj['forward_tiles']}. Edit these settings in the support form; blank fields inherit native values.")
                     if donor==205 and any(c['id']=='interaction.doppel_mirror.native_dot' for c in components):
                         from native_field_objects import mirror_conditions
                         try:mirror_conditions(data)
                         except ValueError:lines.append('Cơ chế tác động của gương: chưa xác nhận được trên ROM này.')
-                        else:lines.append('Gương làm hao HP của đối thủ cùng cột ở phía trước; phía sau hoặc lệch cột không bị hao HP trong các ca đã kiểm chứng. Gương có thể bị phá khi trúng đòn. Damage hao HP hiện giữ theo cơ chế native, chưa có ô chỉnh riêng.')
+                        else:lines.append(f"Mirror drains {obj.get('dot_damage',1)} HP per event from opposing targets ahead in the same column, down to a 10 HP floor. Drain damage is editable; the game retains its native cadence and destruction rules.")
             elif donor in (203,250,271) and any(c['id'] in ('utility.buster_max','utility.warrior_blood','utility.warlock_boost') for c in components):
                 from native_buff_effects import native_values
                 try:buff=native_values(data,donor)
@@ -329,7 +485,7 @@ def describe_card(data, card_id, project, library=None):
         if donor==19 and any(c['id']=='interaction.warlock_attack.native_boost' for c in components):
             lines.append('Với Sword lock-on và Warlock Boost đã kiểm chứng: kế thừa giữ phần xuyên nhấp nháy do game cấp; chọn Tắt ở từng hit gỡ riêng phần xuyên. Bảo vệ người dùng card hoạt động độc lập.')
     advanced=entry.get('advanced') or {}
-    if code=='CRBJ':
+    if descriptor_readable:
         from recovery_templates import RECOVERY_AMOUNTS
         if donor in RECOVERY_AMOUNTS:
             lines+=['',f'Hiệu ứng hồi phục của mẫu: hồi {RECOVERY_AMOUNTS[donor]} HP. Damage cơ sở không phải lượng HP hồi.']

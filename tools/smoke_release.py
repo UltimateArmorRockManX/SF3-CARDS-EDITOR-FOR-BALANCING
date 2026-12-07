@@ -37,10 +37,11 @@ def main():
         project=stage_damage(empty_project(),[1,119],237);out,_=patch_rom(raw,project)
         assert all(int.from_bytes(out[offsets(code,c)[0]+8:offsets(code,c)[0]+10],'little')==237 for c in [1,119])
         checks.append('RAM metadata compilation')
-        if code=='CRBJ':
-            project,_=lib.prepare_utility_program([dict(op='double_stone',hp=[37,91])],card_id=119,delay_ticks=0)
+        if code in ('CRBJ','CRRJ'):
+            variant='BA' if code=='CRBJ' else 'RJ'
+            project,_=lib.prepare_utility_program([dict(op='double_stone',hp=[37,91])],card_id=119,delay_ticks=0,variant=variant)
             out,_=patch_rom(raw,project);assert inspect_module(out)['programs'][0]['operations'][0]['hp']==[37,91]
-            project,_=lib.prepare_source_program([dict(power=17)],donor_id=1,card_id=1)
+            project,_=lib.prepare_source_program([dict(power=17)],donor_id=1,card_id=1,variant=variant)
             out,_=patch_rom(raw,project);assert inspect_module(out)['programs'][0]['hits'][0]['power']==17
             checks.extend(['RAM native119 compilation','RAM Cannon compilation'])
     print(json.dumps(dict(status='PASS_PORTABLE_SOURCE_SMOKE',library_version=lib.version,checks=checks,new_ROM_files=0,new_state_files=0),indent=2))

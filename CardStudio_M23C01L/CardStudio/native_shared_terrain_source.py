@@ -326,6 +326,71 @@ def render(source,hooks,programs):
     for name in ('source_capture_release','source_capture_actual_finalizer'):
         source=re.sub('('+name+r':\n push [^\n]+\n)',r'\1 bl shared_terrain_retire\n',source)
     asm=ASM.replace('@NATURAL@',NATURAL).replace('@MARK_CELL@',MARK_CELL).replace('@GRENADE_CONTEXT@',GRENADE_CONTEXT)+FIRE_FILTER
+    scene=any(p.get('owner_scope')=='scene_players' for p in programs)
+    if scene or any(p['family'] in ('trap_counter','anti_sword_counter','bomblyzer') for p in programs):
+        # Keep all old images byte-identical. Only this opt-in path admits a
+        # secondary typed PLAYER, and only for an immutable trap counter row.
+        before=''' ldr r1,[r5,#4]
+ ldr r3,=0x021c18ac
+ cmp r1,r3
+ bne shared_bind_next
+'''
+        assert asm.count(before)==1
+        asm=asm.replace(before,''' ldr r0,[r5,#4]
+ bl shared_terrain_owner_allowed
+ cmp r0,#0
+ beq shared_bind_next
+ ldr r0,[r5]
+''',1)
+        before=''' ldr r0,[r5,#4]
+ ldr r1,=0x021c18ac
+ cmp r0,r1
+ bne shared_dispatch_next
+'''
+        assert asm.count(before)==1
+        asm=asm.replace(before,''' ldr r0,[r5,#4]
+ bl shared_terrain_owner_allowed
+ cmp r0,#0
+ beq shared_dispatch_next
+''',1)
+        asm+='''
+.thumb_func
+shared_terrain_owner_allowed:
+ push {r2-r4,lr}
+ adds r4,r0,#0
+ ldr r1,=0x021c18ac
+ cmp r4,r1
+ beq shared_terrain_owner_yes
+ cmp r4,#0
+ beq shared_terrain_owner_no
+ ldr r1,=0x0218f7a8
+ ldr r1,[r1]
+ cmp r4,r1
+ bne shared_terrain_owner_no
+ ldr r0,[r4]
+ ldr r1,=0x0217d234
+ cmp r0,r1
+ bne shared_terrain_owner_no
+ ldr r0,[r5,#12]
+ bl trap_counter_row_member
+ pop {r2-r4,pc}
+shared_terrain_owner_yes:
+ movs r0,#1
+ pop {r2-r4,pc}
+shared_terrain_owner_no:
+ movs r0,#0
+ pop {r2-r4,pc}
+.align 2
+.ltorg
+'''
+        if scene:
+            old_start=asm.index('.thumb_func\nshared_terrain_owner_allowed:')
+            asm=asm[:old_start]+SCENE_OWNER
+        if not scene and any(p['family']=='bomblyzer' for p in programs):
+            both=any(p['family'] in ('trap_counter','anti_sword_counter') for p in programs)
+            replacement=(' bl trap_counter_row_member\n cmp r0,#0\n bne shared_terrain_owner_yes\n ldr r0,[r5,#12]\n' if both else '')+' bl bomblyzer_row_member\n'
+            assert asm.count(' bl trap_counter_row_member\n')==1
+            asm=asm.replace(' bl trap_counter_row_member\n',replacement,1)
     inverse={'beq':'bne','bne':'beq','bhi':'bls','bhs':'blo','blo':'bhs','bpl':'bmi','bmi':'bpl'}
     lines=[];serial=0
     for line in asm.splitlines():
@@ -438,6 +503,38 @@ shared_clear_return:
  str r0,[sp,#44]
  add sp,#44
  pop {r0-r7,pc}
+.align 2
+.ltorg
+'''
+
+
+SCENE_OWNER=r''' .thumb_func
+shared_terrain_owner_allowed:
+ push {r1-r4,lr}
+ adds r4,r0,#0
+ bl scene_source_owner_valid
+ cmp r0,#1
+ bne shared_scene_owner_no
+ ldr r1,=0x0218f7a4
+ ldr r1,[r1]
+ cmp r4,r1
+ beq shared_scene_owner_yes
+ ldr r0,[r5,#12]
+ ldr r1,=shared_terrain_config
+shared_scene_owner_row:
+ ldr r2,[r1]
+ cmp r2,#0
+ beq shared_scene_owner_no
+ cmp r0,r2
+ beq shared_scene_owner_yes
+ adds r1,#8
+ b shared_scene_owner_row
+shared_scene_owner_yes:
+ movs r0,#1
+ pop {r1-r4,pc}
+shared_scene_owner_no:
+ movs r0,#0
+ pop {r1-r4,pc}
 .align 2
 .ltorg
 '''

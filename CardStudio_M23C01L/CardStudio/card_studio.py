@@ -22,15 +22,20 @@ def new_editor_project():
 
 class CardStudio(tk.Tk):
     def __init__(self):
+        from ui_layout import enable_dpi_awareness
+        enable_dpi_awareness()
         super().__init__()
         install(saved_language())
         style=ttk.Style(self)
         if 'vista' in style.theme_names():style.theme_use('vista')
         style.configure('TButton',padding=(9,5))
+        style.configure('.',font=('Segoe UI',9))
         style.configure('TNotebook.Tab',padding=(12,6))
         style.configure('Treeview',rowheight=25)
-        self.title('SF3 CardStudio — Thư viện hiệu ứng')
-        self.geometry('1220x850');self.minsize(960,700)
+        self.title('SF3 CardStudio 0.3')
+        from ui_layout import fit_window,install_scrolling
+        fit_window(self);install_scrolling(self)
+        self.option_add('*Font',('Segoe UI',9))
         self.rompath=None;self.romdata=None;self.project=new_editor_project();self.baseline_path=None
         self.loaded_card_id=None
         self.rom_editable=True
@@ -59,12 +64,13 @@ class CardStudio(tk.Tk):
         self.trial_generated=None
         self.m22_cards=[];self.m22_motions=[];self.m22_models=[]
         self._render();self._set_fields(False)
+        self.status_var.set('Sẵn sàng. Mở ROM để bắt đầu.')
         self.bind('<Control-o>',lambda _:self.open_rom())
         self.bind('<Control-s>',lambda _:self.save_project())
         self.bind('<Control-e>',lambda _:self.open_effect_editor())
 
     def _render(self):
-        outer=ttk.Frame(self,padding=12);outer.pack(fill='both',expand=True)
+        outer=ttk.Frame(self,padding=8);outer.pack(fill='both',expand=True)
         head=ttk.Frame(outer);head.pack(fill='x')
         ttk.Button(head,text='Mở ROM .nds...',command=self.open_rom).pack(side='left')
         ttk.Button(head,text='Mở project...',command=self.open_project).pack(side='left',padx=5)
@@ -74,14 +80,14 @@ class CardStudio(tk.Tk):
         language_line=ttk.Frame(outer);language_line.pack(fill='x',pady=(6,0))
         ttk.Label(language_line,text='Language').pack(side='left')
         language_box=ttk.Combobox(language_line,textvariable=self.ui_language_var,
-            values=list(LANGUAGES.values()),state='readonly',width=18)
+            values=list(LANGUAGES.values()),state='readonly',width=15)
         language_box.pack(side='left',padx=(7,20))
         language_box.bind('<<ComboboxSelected>>',self.change_ui_language)
         ttk.Label(language_line,text='ROM text').pack(side='left')
         self.rom_language_labels={'original':'Original (Japanese)','en':'English','vi':'Vietnamese (ASCII)'}
         self.rom_language_choice=tk.StringVar(value=self.rom_language_labels['original'])
         rom_language_box=ttk.Combobox(language_line,textvariable=self.rom_language_choice,
-            values=list(self.rom_language_labels.values()),state='readonly',width=24)
+            values=list(self.rom_language_labels.values()),state='readonly',width=21)
         rom_language_box.pack(side='left',padx=7)
         rom_language_box.bind('<<ComboboxSelected>>',self.change_rom_language)
         self.tools_menu=tk.Menu(tools,tearoff=False);tools.configure(menu=self.tools_menu)
@@ -93,28 +99,22 @@ class CardStudio(tk.Tk):
         self.tools_menu.add_checkbutton(label='Hiện công cụ nghiên cứu cũ',variable=self.advanced_tools_var,command=self.toggle_advanced_tools)
         self.tools_menu.add_separator()
         self.tools_menu.add_command(label='Phiên bản và vị trí ứng dụng',command=self.show_app_location)
-        ttk.Label(outer,textvariable=self.rom_var,foreground='#345').pack(fill='x',pady=(7,4))
+        ttk.Label(language_line,textvariable=self.rom_var,foreground='#345',width=38,anchor='e').pack(side='right',fill='x',expand=True)
         nav=ttk.Frame(outer);nav.pack(fill='x',pady=4)
         ttk.Label(nav,text='Tìm card / ID').pack(side='left')
-        self.card_choice=ttk.Combobox(nav,textvariable=self.card_choice_var,values=self.card_labels,width=34)
-        self.card_choice.pack(side='left',padx=7)
+        self.card_choice=ttk.Combobox(nav,textvariable=self.card_choice_var,values=self.card_labels,width=26)
+        self.card_choice.pack(side='left',padx=7,fill='x',expand=True)
         self.card_choice.bind('<<ComboboxSelected>>',self.choose_card_label)
         self.card_choice.bind('<Return>',self.choose_card_label)
         self.card_choice.bind('<KeyRelease>',self.filter_card_labels)
-        self.id_spin=ttk.Spinbox(nav,from_=1,to=406,width=5,textvariable=self.id_var)
-        self.id_spin.pack(side='left',padx=7)
-        self.id_spin.bind('<Return>',lambda _:self.load_card())
-        ttk.Button(nav,text='Nạp ID',command=self.load_card).pack(side='left')
-        ttk.Button(nav,text='Tạo card mới (ID399)',command=self.create_custom_card).pack(side='right')
-        effect_bar=ttk.Frame(outer);effect_bar.pack(fill='x',pady=(4,2))
-        ttk.Button(effect_bar,text='Chỉnh hiệu ứng  ·  Ctrl+E',command=self.open_effect_editor).pack(side='left')
-        extra=ttk.Menubutton(effect_bar,text='Thêm tác vụ ▾');extra.pack(side='left',padx=6)
+        ttk.Button(nav,text='New card (399)',command=self.create_custom_card).pack(side='right')
+        effect_bar=nav
+        ttk.Button(effect_bar,text='Edit effects',command=self.open_effect_editor).pack(side='left')
+        extra=ttk.Menubutton(effect_bar,text='More',width=7);extra.pack(side='left',padx=6)
         menu=tk.Menu(extra,tearoff=False);extra.configure(menu=menu)
         menu.add_command(label='Hồi HP',command=self.open_recovery_editor)
         menu.add_command(label='Hỗ trợ / thay đổi ô sân',command=self.open_support_editor)
         menu.add_command(label='Tăng sức mạnh card đã chọn trước',command=self.open_selected_modifier_editor)
-        ttk.Label(effect_bar,textvariable=self.library_version_var,foreground='#345').pack(side='left',padx=12)
-        ttk.Label(effect_bar,text='Chỉnh → lưu vào project → xuất ROM',foreground='#567').pack(side='right')
         self.notice_label=ttk.Label(outer,textvariable=self.notice_var,foreground='#a12828',wraplength=1050)
         self.tabs=ttk.Notebook(outer);self.tabs.pack(fill='both',expand=True,pady=(8,8))
         self.tab_data=ttk.Frame(self.tabs,padding=15);self.tabs.add(self.tab_data,text='Dữ liệu card')
@@ -137,7 +137,9 @@ class CardStudio(tk.Tk):
         report_text(self.current_effect)
         effect_scroll.configure(command=self.current_effect.yview);effect_scroll.pack(side='right',fill='y');self.current_effect.pack(fill='both',expand=True)
         self.current_effect.configure(state='disabled')
-        d=self.tab_data;d.columnconfigure(1,weight=1)
+        from ui_layout import ScrollFrame
+        self.data_viewport=ScrollFrame(self.tab_data,fill_height=True);self.data_viewport.pack(fill='both',expand=True)
+        d=self.data_viewport.body;d.columnconfigure(1,weight=1)
         ttk.Label(d,text='Tên card (font JP có ký tự Latin)').grid(row=0,column=0,sticky='w',pady=7)
         self.name=ttk.Entry(d,textvariable=self.name_var,width=40);self.name.grid(row=0,column=1,sticky='ew')
         ttk.Label(d,text='Sát thương cơ sở (0–65535)').grid(row=1,column=0,sticky='w',pady=7)
@@ -205,7 +207,7 @@ class CardStudio(tk.Tk):
         self.toggle_advanced_tools()
         if self.component_library_pane.library:
             version=self.component_library_pane.library.version
-            self.title(f'SF3 CardStudio — Thư viện hiệu ứng v{version}')
+            self.title(f'SF3 CardStudio 0.3 · Library v{version}')
             self.library_version_var.set(f'Thư viện v{version}')
         self.footer=footer=ttk.Frame(outer);footer.pack(side='bottom',fill='x',before=self.tabs)
         self.credit_label=ttk.Label(footer,text=AUTHOR_CREDIT,foreground='#667')
@@ -859,17 +861,17 @@ class CardStudio(tk.Tk):
         if not programmes and not authored and not modifiers and not utilities:return
         library=self.component_library_pane.library
         if library is None:raise ValueError('Chưa nạp được thư viện để kiểm chương trình nguồn')
+        from editor_core import verify_rom
+        variant='BA' if verify_rom(self.romdata)=='CRBJ' else 'RJ'
         if programmes:
             first=programmes[0]
-            library.prepare_source_program(first['hits'],project=project,card_id=first['card_id'],donor_id=first['donor_id'],source_identity=first.get('source_identity','legacy_adjacency'))
+            library.prepare_source_program(first['hits'],project=project,card_id=first['card_id'],donor_id=first['donor_id'],source_identity=first.get('source_identity','legacy_adjacency'),owner_scope=first.get('owner_scope','local_player'),variant=variant)
         if authored:
             first=authored[0]
-            library.prepare_authored_action(first['steps'],finish_tick=first['finish_tick'],project=project,card_id=first['card_id'])
-        if modifiers:library._admit_selected_modifiers(project)
+            library.prepare_authored_action(first['steps'],finish_tick=first['finish_tick'],project=project,card_id=first['card_id'],variant=variant)
+        if modifiers:library._admit_selected_modifiers(project,variant)
         if utilities:
-            from editor_core import verify_rom
-            variant='BA' if verify_rom(self.romdata)=='CRBJ' else 'RJ'
-            for p in utilities:library.prepare_utility_program(p['operations'],project=project,variant=variant,card_id=p['card_id'],delay_ticks=p['delay_ticks'])
+            for p in utilities:library.prepare_utility_program(p['operations'],project=project,variant=variant,card_id=p['card_id'],delay_ticks=p['delay_ticks'],preserve_native_action=p['action_type'] in (36,80,84,91),owner_scope=p.get('owner_scope','local_player'))
 
     def stage_card(self):
         if not self.romdata:return self.error('Nạp ROM trước')

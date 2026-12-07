@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk,messagebox
 from embedded_editor import EmbeddedEditor
+from editor_core import verify_rom
 from editor_navigation import add_card_navigation
 from native_card_parameters import DONORS,threshold_values
 
@@ -17,7 +18,7 @@ class NativeParameterEditor(EmbeddedEditor):
         current=threshold_values(app.romdata,self.card_id,app.project['cards'].get(str(self.card_id),{}))
         self.threshold=tk.StringVar(value=str(current['threshold_hp']));self.saved_value=self.threshold.get()
         super().__init__(app);self.title('Black Hole · ngưỡng HP')
-        outer=ttk.Frame(self,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
+        outer=ttk.Frame(self.content,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
         ttk.Label(outer,text='Black Hole · điều kiện HP mục tiêu',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=8)
         row=ttk.Frame(outer);row.pack(anchor='w',pady=10)
         ttk.Label(row,text='Ngưỡng HP (0–32767)').pack(side='left');ttk.Entry(row,textvariable=self.threshold,width=12).pack(side='left',padx=12)
@@ -33,7 +34,7 @@ class NativeParameterEditor(EmbeddedEditor):
         try:
             if not self.is_dirty():self.app.info('Không có thay đổi ngưỡng HP.');return True
             if int(self.app.id_var.get())!=self.card_id or self.app.loaded_card_id!=self.card_id:raise ValueError('Chọn lại đúng card trước khi lưu')
-            result,_=self.library.prepare_native_card_parameter(self.app.romdata,dict(threshold_hp=int(self.threshold.get())),project=self.app.project,card_id=self.card_id)
+            result,_=self.library.prepare_native_card_parameter(self.app.romdata,dict(threshold_hp=int(self.threshold.get())),project=self.app.project,variant='RJ' if verify_rom(self.app.romdata)=='CRRJ' else 'BA',card_id=self.card_id)
             self.app.validate_source_library(result);self.app.project=result;self.app.load_card();self.app.damage_editor.refresh()
             self.saved_value=self.threshold.get();self.app.tabs.select(self);self.app.info(f'Đã lưu ngưỡng HP cho ID{self.card_id}. Có thể tiếp tục sửa.');return True
         except ValueError as e:self.error(e);return False

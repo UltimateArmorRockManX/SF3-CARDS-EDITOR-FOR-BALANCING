@@ -7,7 +7,7 @@ CardStudio edits card data, exposes the native effects that have been mapped,
 and exports a new ROM with a BPS patch and an audit file. It also generates
 Action Replay codes for putting cards into a Folder so you can test them in game.
 
-**Version 0.2 is a source release.** Bring your own ROM; game files, saves,
+**Version 0.3 is a source release.** Bring your own ROM; game files, saves,
 emulators, and research captures are not included.
 
 ## Getting started
@@ -32,6 +32,12 @@ py -3 CardStudio_M23C01L/CardStudio/card_studio.py
 Keep the base ROM, project JSON, and exported audit together. CardStudio uses
 these to recover an exported ROM's editable configuration. The **Tools** menu
 also offers overwrite-with-backup and restore operations.
+
+The effect editor groups damage, flags, status requests, guard removal, panels,
+and detailed notes into separate tabs. Save/apply actions stay at the bottom.
+The mouse wheel scrolls the form under the pointer; it does not change combo
+or spinbox values. Resize the window or drag the divider to give the hit list
+or settings more room.
 
 Shortcuts: **Ctrl+O** opens a ROM, **Ctrl+S** saves the project, and **Ctrl+E**
 opens the effect editor.
@@ -78,6 +84,11 @@ every string from the North American release.
 - Supported recovery, panel, barrier, aura, and selected-card modifier effects.
 - Experimental custom card ID399, created only when you request it.
 
+The current library provides 351 source-card paths, 39 support presets, and
+five native parameter presets: 395 of the 397 native IDs have an editing path.
+This is an editing coverage count, not a claim that every effect or battle
+context has been fully classified.
+
 Known inherited values appear in the forms. An unknown value is not treated as
 zero, and opening a form does not silently turn inherited behavior into an
 override. Mixed values in a multi-hit selection stay unset until you edit them.
@@ -94,8 +105,11 @@ Compiling native effect programs also requires LLVM's `clang`, `ld.lld`,
 Editing is supported on verified **Japanese Rev.01 Black Ace and Red Joker**
 original/M13 bases. Other ROMs can be opened for inspection, but CardStudio will
 not write with guessed offsets when it cannot identify the layout. New native
-effect backends are primarily verified for Black Ace; Red Joker metadata support
-does not imply that every native program also runs on Red Joker.
+effect backends share their reviewed implementation between Black Ace and Red
+Joker through a guarded address map. Red Joker supports registered source,
+support, selection and custom action programs, including mixed exports and
+reading settings back from an exported ROM. Runtime evidence has a stated
+scope; it does not cover every card, target or multiplayer interaction.
 
 Most native cards have a partial editing path. The full effect library is still
 incomplete: Acid Illegal (207) and Undead Rebirth (270) are deferred, and some
@@ -116,6 +130,7 @@ that a modified ROM is kept apart from stock ROMs or a different mod build onlin
 ```powershell
 py -3 tools/release_audit.py
 py -3 tools/smoke_release.py
+py -3 tools/check_ui_layout.py
 ```
 
 The audit checks the tracked files against `RELEASE_FILES.json`, checks registry
@@ -132,7 +147,7 @@ That check does not export a ROM or save state. The public registry contains
 research references and hashes; the private captures needed to replay that
 research are not distributed.
 
-See [PUSH_GITHUB_RELEASE.md](PUSH_GITHUB_RELEASE.md) for the manual 0.2 push and
+See [PUSH_GITHUB_RELEASE.md](PUSH_GITHUB_RELEASE.md) for the manual 0.3 push and
 release steps, and [RELEASE_NOTES.md](RELEASE_NOTES.md) for the release notes.
 The release uses an explicit file allowlist. Do not upload a ZIP of the entire
 working directory.

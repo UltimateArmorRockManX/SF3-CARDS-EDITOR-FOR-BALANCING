@@ -21,7 +21,7 @@ class NativeDoubleStoneEditor(EmbeddedEditor):
         values=current_values(app.romdata,self.card_id,app.project['cards'].get(str(self.card_id),{}))
         self.hp=[tk.StringVar(value=str(v)) for v in values['hp']];self.saved_values=self.state()
         super().__init__(app);self.title('Double Stone · HP vật thể')
-        outer=ttk.Frame(self,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
+        outer=ttk.Frame(self.content,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
         ttk.Label(outer,text='Double Stone · hai khối đá',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=8)
         fields=ttk.Frame(outer);fields.pack(anchor='w',pady=10)
         for index,var in enumerate(self.hp):

@@ -100,8 +100,12 @@ def validate_library(data):
         bindings = [component['backend']] if component['backend'] is not None else []
         bindings += component.get('backend_bindings', [])
         for backend in bindings:
-            if component['level'] != 'EXPERIMENTAL_BACKEND' or component['variants'] != ['BA']:
-                raise ValueError('Only experimental BA components have registered backends')
+            if component['level'] != 'EXPERIMENTAL_BACKEND' or not component['variants']:
+                raise ValueError('Only experimental components have registered backends')
+            variant=backend.get('context',{}).get('variant','BA')
+            if variant not in component['variants']:raise ValueError('Backend variant is outside its component scope')
+            if variant=='RJ' and backend['adapter'] not in ('native_source_program','native_utility_program','native_authored_action','native_selected_modifier','native_module_bundle','native_card_parameter'):
+                raise ValueError('RJ backend adapter has not been ported')
             if backend['adapter'] not in BACKEND_ADAPTERS:
                 raise ValueError('Unknown executable backend adapter')
             if any(ref not in data['components'] for ref in backend.get('depends_on',[])):
@@ -307,25 +311,32 @@ class ComponentLibrary:
         audit = dict(audit, library_component_ids=[row['id'] for row in resolved], writes_ROM=False)
         return result, audit
 
-    def prepare_source_program(self, hits, project=None, *, variant='BA', card_id=399, donor_id=1, source_identity=None):
+    def prepare_source_program(self, hits, project=None, *, variant='BA', card_id=399, donor_id=1, source_identity=None, owner_scope=None):
         """Prepare independent native source rows through family-scoped registry gates."""
         from native_source_program import STATUS, DONORS, FAMILIES, project_spec, row_policy
         from native_per_hit import GUARD_REMOVAL_FIELDS
         from editor_core import empty_project, validate_project
-        if variant != 'BA' or type(card_id) is not int or card_id not in {*range(1,398),399} or type(donor_id) is not int or donor_id not in DONORS:
-            raise ValueError('Registered source adapter requires BA native1..397/custom399 and a mapped donor variant')
+        if variant not in ('BA','RJ') or type(card_id) is not int or card_id not in {*range(1,398),399} or type(donor_id) is not int or donor_id not in DONORS:
+            raise ValueError('Registered source adapter requires a mapped native1..397/custom399 donor variant')
         if source_identity is None:
             allocation=self._data['components'].get('allocation.source_module',{})
             source_identity='captured_factory' if allocation.get('contract',{}).get('captured_factory_identity_backend') else 'legacy_adjacency'
         if source_identity not in ('legacy_adjacency','captured_factory'):
             raise ValueError('Unsupported registered source identity policy')
         family, _, count = DONORS[donor_id]
+        if owner_scope is None:
+            from native_type95_source import DEFINITIONS
+            node=self._data['components'].get('object.source.scene_player_identity',{})
+            owner_scope='scene_players' if family in DEFINITIONS and source_identity=='captured_factory' and node.get('contract',{}).get('default_for_type95') else 'local_player'
+        if owner_scope not in ('local_player','scene_players'):
+            raise ValueError('Unsupported source owner scope')
         policy=row_policy(family)
         result = deepcopy(empty_project() if project is None else project)
         entry = result['cards'].setdefault(str(card_id), {})
         entry.update(effect_donor=donor_id, advanced=dict(status=STATUS, family=family,
             multi_hit=dict(hit_policy=policy, hits=deepcopy(hits))))
         if source_identity=='captured_factory':entry['advanced']['source_identity']=source_identity
+        if owner_scope=='scene_players':entry['advanced']['owner_scope']=owner_scope
         programmes=project_spec(result)
         fields = {'power':'hit.power', 'iframe_grant':'hit.invisible_grant',
                   'pierce_invulnerability':'hit.invisible_bypass', 'flinch':'hit.flinch'}
@@ -337,7 +348,9 @@ class ComponentLibrary:
             identity=programme.get('source_identity','legacy_adjacency');own_policy=row_policy(own_family)
             required={'allocation.source_module','hit.source.'+own_family}
             if identity=='captured_factory':required.add('object.source.captured_factory_identity')
+            if programme.get('owner_scope')=='scene_players':required.add('object.source.scene_player_identity')
             if own_policy=='native_source_phase':required.add('object.source.native_phase_baseline')
+            if own_family in ('trap_counter','anti_sword_counter') and programme['card_id']!=own_donor:required.add('object.source.native_trap_placement_origin')
             for hit in programme['hits']:
                 required.update(fields[key] for key in hit if key in fields)
                 required.update('effect.'+key for key in (hit.get('effects') or {}))
@@ -347,7 +360,7 @@ class ComponentLibrary:
                 row=self._data['components'][key]
                 bindings=([row['backend']] if row['backend'] is not None else [])+row.get('backend_bindings',[])
                 if not any(b['adapter']=='native_source_program' and
-                           b.get('context',{}).get('variant')=='BA' and
+                           b.get('context',{}).get('variant')==variant and
                            own_family in b['context'].get('families',[]) and
                            own_donor in b['context'].get('donor_ids',[]) and
                            identity in b['context'].get('source_identities',['legacy_adjacency']) and
@@ -358,11 +371,13 @@ class ComponentLibrary:
         # A supported edit must not admit an unregistered programme already
         # present on another card. Gate every source in the resulting module.
         all_ids={p['card_id']:admitted(p) for p in programmes};ids=all_ids[card_id]
-        validate_project(result);self._admit_selected_modifiers(result);self._admit_native_bundle(result)
+        validate_project(result);self._admit_selected_modifiers(result,variant);self._admit_native_bundle(result,variant)
         return result, dict(status='EXPERIMENTAL_NATIVE_SOURCE_REQUEST_VALIDATED', component_ids=sorted(ids),
             variant=variant, card_id=card_id, donor_id=donor_id, family=family, source_rows=count,
             source_policy=policy, writes_ROM=False, generic_handler_authoring=False,
-            source_guard=('captured_native_cast_and_stage_timer' if FAMILIES[family].get('native_stage_timer_rows') else
+            source_guard=('captured_typed_PLAYER_and_saved_native_object_group_iteration' if FAMILIES[family].get('bomblyzer_rows') else
+                'captured_typed_PLAYER_constructor_frame_and_counter_role' if FAMILIES[family].get('trap_counter_rows') else
+                'captured_native_cast_and_stage_timer' if FAMILIES[family].get('native_stage_timer_rows') else
                 'captured_native_parent_profile_and_constructor_frame' if FAMILIES[family].get('typed_profile_parent_source') else
                 'captured_PLAYER_factory_and_immutable_cast_cell_propagation' if FAMILIES[family].get('propagated_cell_rows') else
                 'captured_type95_PLAYER_root_profile_and_native_requested_cell' if FAMILIES[family].get('native_type95_cell_rows') else
@@ -381,24 +396,44 @@ class ComponentLibrary:
                 'captured_native_constructor_explicit_PLAYER_and_attempt_ordinal' if FAMILIES[family].get('constructor_ordinal') else
                 'captured_controller_factory_chain_to_PLAYER' if any(FAMILIES[family].get(k) for k in ('controller_emissions','indirect_single_source','controller_phase_emissions','controller_index_emissions')) else
                 'captured_direct_factory_anchor_is_PLAYER') if source_identity=='captured_factory' else 'previous_object_list_link_is_PLAYER_at_setup',
-            source_identity=source_identity,immutable_owner_guard=False,
+            source_identity=source_identity,owner_scope=owner_scope,immutable_owner_guard=False,
             generalized_foreign_owner_isolation_accepted=False)
 
-    def prepare_utility_program(self,operations,project=None,*,variant='BA',card_id=399,delay_ticks=2):
+    def prepare_utility_program(self,operations,project=None,*,variant='BA',card_id=399,delay_ticks=2,preserve_native_action=False,owner_scope=None):
         """Gate each ordered utility operation through its registered native adapter."""
-        from native_utility_program import STATUS,project_spec
+        from native_utility_program import STATUS,project_spec,SCENE_OPERATIONS
         from editor_core import empty_project,validate_project
-        if variant!='BA' or type(card_id) is not int or card_id not in {*range(1,398),399}:
-            raise ValueError('Registered utility adapter requires BA native1..397/custom399')
+        if variant not in ('BA','RJ') or type(card_id) is not int or card_id not in {*range(1,398),399}:
+            raise ValueError('Registered utility adapter requires a mapped native1..397/custom399')
         result=deepcopy(empty_project() if project is None else project)
         native_stone=isinstance(operations,list) and len(operations)==1 and isinstance(operations[0],dict) and operations[0].get('op')=='double_stone'
-        donor=119 if native_stone else 126
+        if type(preserve_native_action) is not bool:raise ValueError('preserve_native_action must be boolean')
+        native_mu=preserve_native_action and isinstance(operations,list) and len(operations)==1 and isinstance(operations[0],dict) and operations[0].get('op')=='mu_rejection'
+        native_field=preserve_native_action and isinstance(operations,list) and len(operations)==1 and isinstance(operations[0],dict) and operations[0].get('op')=='field_object' and operations[0].get('kind') in ('mega_crusher','doppel_mirror')
+        if preserve_native_action and not (native_stone or native_mu or native_field):raise ValueError('No native action parameter adapter for these operations')
+        donor=(124 if operations[0]['kind']=='mega_crusher' else 205) if native_field else 200 if native_mu else 119 if native_stone else 126
+        if owner_scope is None:
+            node=self._data['components'].get('action.utility.scene_player_identity',{})
+            eligible=isinstance(operations,list) and all(isinstance(op,dict) and op.get('op') in SCENE_OPERATIONS for op in operations)
+            owner_scope='scene_players' if donor==126 and eligible and node.get('contract',{}).get('default_for_action87') else 'local_player'
+        if owner_scope not in ('local_player','scene_players') or owner_scope=='scene_players' and donor!=126:
+            raise ValueError('Scene utility scope requires the mapped Recover action')
         result['cards'].setdefault(str(card_id),{}).update(effect_donor=donor,
             advanced=dict(status=STATUS,delay_ticks=delay_ticks,operations=deepcopy(operations)))
-        project_spec(result)
-        ids={'allocation.utility_module'} if native_stone else {'allocation.utility_module','action.utility.ordered_program'}
+        if owner_scope=='scene_players':result['cards'][str(card_id)]['advanced']['owner_scope']=owner_scope
+        programmes=project_spec(result)
+        if any(p.get('owner_scope')=='scene_players' for p in programmes):
+            node=self._data['components'].get('action.utility.scene_player_identity',{})
+            bindings=([node['backend']] if node.get('backend') else [])+node.get('backend_bindings',[])
+            if not any(b['adapter']=='native_utility_program' and b.get('context',{}).get('variant')==variant and b['context'].get('donor_ids')==[126] for b in bindings):
+                raise ValueError('Scene utility ownership is not registered in this library')
+        ids={'allocation.utility_module'} if native_stone or native_mu or native_field else {'allocation.utility_module','action.utility.ordered_program'}
+        if native_mu:ids.add('action.mu_rejection.native_duration')
+        if native_field:ids.add('action.field_object.native_parameters')
+        if owner_scope=='scene_players':ids.add('action.utility.scene_player_identity')
         for op in operations:
             ids.add('utility.'+op['op'])
+            if op['op']=='field_object' and 'dot_damage' in op:ids.add('effect.native_mirror.dot_damage')
             if op['op']=='panel' and 'duration_ticks' in op:ids.add('utility.panel.attack_duration')
             if op['op']=='panel' and op['kind'] in range(13,18):ids.add('utility.trap_panel_placement')
         for key in ids:
@@ -406,7 +441,7 @@ class ComponentLibrary:
             if row is None:raise ValueError('This library has no registered utility adapter: '+key)
             bindings=([row['backend']] if row['backend'] is not None else [])+row.get('backend_bindings',[])
             valid=[b for b in bindings if b['adapter']=='native_utility_program' and
-                b.get('context',{}).get('variant')=='BA' and b['context'].get('donor_ids')==[donor]]
+                b.get('context',{}).get('variant')==variant and b['context'].get('donor_ids')==[donor]]
             if not valid:raise ValueError('Component has no registered utility adapter: '+key)
             if key=='utility.panel' and not any(all(op['kind'] in b['context'].get('panel_kinds',[])
                     for op in operations if op['op']=='panel') for b in valid):
@@ -425,6 +460,14 @@ class ComponentLibrary:
             if key=='utility.field_object' and not any(all(op['kind'] in b['context'].get('object_kinds',[])
                     for op in operations if op['op']=='field_object') for b in valid):
                 raise ValueError('Field object kind has no registered utility adapter')
+            if key=='utility.field_object' and any(op['op']=='field_object' and
+                    any(field in op for field in ('hp','duration_ticks')) for op in operations):
+                if not self.component(key).get('contract',{}).get('hp_duration_editable'):
+                    raise ValueError('Field object HP/lifetime parameters are not registered')
+                for field,range_key in [('hp','hp_range'),('duration_ticks','duration_range')]:
+                    if not any(all(b['context'].get(range_key,[1,0])[0]<=op[field]<=b['context'].get(range_key,[1,0])[1]
+                            for op in operations if op['op']=='field_object' and field in op) for b in valid):
+                        raise ValueError('Field object parameter has no registered native range: '+field)
             if key=='utility.double_stone' and not any(all(b['context'].get('hp_range',[1,0])[0]<=v<=b['context'].get('hp_range',[1,0])[1]
                     for v in operations[0]['hp']) for b in valid):
                 raise ValueError('Stone HP has no registered native adapter')
@@ -433,17 +476,17 @@ class ComponentLibrary:
                     b['context'].get('duration_range',[1,0])[0]<=op['duration_ticks']<=b['context'].get('duration_range',[1,0])[1]
                     for op in operations if op['op']=='panel' and 'duration_ticks' in op) for b in valid):
                 raise ValueError('Panel duration has no registered utility adapter')
-        validate_project(result);self._admit_selected_modifiers(result);self._admit_native_bundle(result)
+        validate_project(result);self._admit_selected_modifiers(result,variant);self._admit_native_bundle(result,variant)
         return result,dict(status='EXPERIMENTAL_NATIVE_UTILITY_REQUEST_VALIDATED',component_ids=sorted(ids),
             variant=variant,card_id=card_id,donor_id=donor,operations=len(operations),delay_ticks=delay_ticks,
-            writes_ROM=False,ordered_operations=not native_stone,original_donor_initializer_replaced=not native_stone,
+            writes_ROM=False,ordered_operations=not (native_stone or native_mu or native_field),original_donor_initializer_replaced=not (native_stone or native_mu or native_field),
             generic_arbitrary_handler_authoring=False)
 
     def prepare_authored_action(self,steps,*,finish_tick,project=None,variant='BA',card_id=399,template_id=None):
         """Prepare a bound action timeline; an imported combat template is optional."""
         from native_authored_action import STATUS,ACTION,project_spec
         from editor_core import empty_project,validate_project
-        if variant!='BA' or type(card_id) is not int or card_id not in {*range(1,398),399}:raise ValueError('Authored action requires BA native1..397/custom399')
+        if variant not in ('BA','RJ') or type(card_id) is not int or card_id not in {*range(1,398),399}:raise ValueError('Authored action requires BA/RJ native1..397/custom399')
         if template_id is not None and (type(template_id) is not int or not 1<=template_id<=397):raise ValueError('Optional template requires native1..397')
         result=deepcopy(empty_project() if project is None else project);entry=result['cards'].setdefault(str(card_id),{})
         if template_id is not None:entry['effect_donor']=template_id
@@ -471,7 +514,7 @@ class ComponentLibrary:
             node=self._data['components'].get(key)
             if node is None:raise ValueError('This library has no authored action component: '+key)
             bindings=([node['backend']] if node['backend'] else [])+node.get('backend_bindings',[])
-            valid=[b for b in bindings if b['adapter']=='native_authored_action' and b.get('context',{}).get('variant')=='BA' and b['context'].get('action_type')==ACTION]
+            valid=[b for b in bindings if b['adapter']=='native_authored_action' and b.get('context',{}).get('variant')==variant and b['context'].get('action_type')==ACTION]
             valid=[b for b in valid if all(p['card_id'] in b['context'].get('custom_card_ids',[]) or
                 b['context'].get('native_card_range',[1,0])[0]<=p['card_id']<=b['context'].get('native_card_range',[1,0])[1] for p in programs)]
             if source_ops and key in source_ids:
@@ -488,7 +531,7 @@ class ComponentLibrary:
                 kind=key.split('.')[1];requested=[op for op in operations if op['op']==kind]
                 if not any(kind in b['context'].get('operations',[]) for b in valid):raise ValueError('Utility operation isnot bound to authored actions')
                 if kind=='gauge_rate' and not any(all(b['context'].get('step_range',[1,0])[0]<=op['step_per_update']<=b['context'].get('step_range',[1,0])[1] for op in requested) for b in valid):raise ValueError('Gauge step isnot bound to authored actions')
-        validate_project(result);self._admit_selected_modifiers(result);self._admit_native_bundle(result)
+        validate_project(result);self._admit_selected_modifiers(result,variant);self._admit_native_bundle(result,variant)
         resolved=self.resolve(sorted(ids),adapter='native_authored_action')
         audit=dict(status='EXPERIMENTAL_NATIVE_AUTHORED_ACTION_REQUEST_VALIDATED',variant=variant,card_id=card_id,
             component_ids=sorted(ids),resolved_component_ids=[n['id'] for n in resolved],action_type=ACTION,finish_tick=finish_tick,
@@ -509,14 +552,15 @@ class ComponentLibrary:
             action_hold_ticks=action_hold_ticks,original_variant_animation_accepted=False)
         return result,audit
 
-    def _admit_native_bundle(self,project):
+    def _admit_native_bundle(self,project,variant='BA'):
         from native_source_program import project_spec as source_spec,STATUS as SOURCE_STATUS
         from native_utility_program import project_spec as utility_spec,STATUS as UTILITY_STATUS
         from native_authored_action import project_spec as action_spec,STATUS as ACTION_STATUS
         groups=dict(source=source_spec(project),utility=utility_spec(project),authored=action_spec(project))
         if sum(bool(p) for p in groups.values())<2:return
-        node=self._data['components'].get('allocation.native_module_bundle',{});binding=node.get('backend') or {}
-        if binding.get('adapter')!='native_module_bundle' or binding.get('context',{}).get('variant')!='BA' or not all(
+        node=self._data['components'].get('allocation.native_module_bundle',{});bindings=([node['backend']] if node.get('backend') else [])+node.get('backend_bindings',[])
+        binding=next((b for b in bindings if b['adapter']=='native_module_bundle' and b.get('context',{}).get('variant')==variant),{})
+        if binding.get('adapter')!='native_module_bundle' or binding.get('context',{}).get('variant')!=variant or not all(
             style in binding['context'].get('styles',[]) for style,programs in groups.items() if programs):
             raise ValueError('Library has no registered shared source/utility/authored allocation')
         statuses=dict(source=SOURCE_STATUS,utility=UTILITY_STATUS,authored=ACTION_STATUS)
@@ -528,12 +572,12 @@ class ComponentLibrary:
             for entry in solo['cards'].values():
                 if entry.get('advanced',{}).get('status') in set(statuses.values())-{statuses[style]}:entry.pop('advanced')
             first=programs[0]
-            if style=='source':self.prepare_source_program(first['hits'],project=solo,card_id=first['card_id'],donor_id=first['donor_id'],source_identity=first.get('source_identity','legacy_adjacency'))
-            elif style=='authored':self.prepare_authored_action(first['steps'],finish_tick=first['finish_tick'],project=solo,card_id=first['card_id'])
+            if style=='source':self.prepare_source_program(first['hits'],project=solo,variant=variant,card_id=first['card_id'],donor_id=first['donor_id'],source_identity=first.get('source_identity','legacy_adjacency'),owner_scope=first.get('owner_scope','local_player'))
+            elif style=='authored':self.prepare_authored_action(first['steps'],finish_tick=first['finish_tick'],project=solo,variant=variant,card_id=first['card_id'])
             else:
-                for p in programs:self.prepare_utility_program(p['operations'],project=solo,card_id=p['card_id'],delay_ticks=p['delay_ticks'])
+                for p in programs:self.prepare_utility_program(p['operations'],project=solo,variant=variant,card_id=p['card_id'],delay_ticks=p['delay_ticks'],preserve_native_action=p['action_type'] in (36,80,84,91),owner_scope=p.get('owner_scope','local_player'))
 
-    def _admit_selected_modifiers(self,project):
+    def _admit_selected_modifiers(self,project,variant='BA'):
         from native_selected_modifier import project_spec,FIELDS
         programs=project_spec(project)
         if not programs:return []
@@ -542,7 +586,7 @@ class ComponentLibrary:
         for key in required:
             row=self._data['components'].get(key,{})
             bindings=([row['backend']] if row.get('backend') else [])+row.get('backend_bindings',[])
-            if not any(b['adapter']=='native_selected_modifier' and b.get('context',{}).get('variant')=='BA' and
+            if not any(b['adapter']=='native_selected_modifier' and b.get('context',{}).get('variant')==variant and
                        all(k in b['context'].get('fields',[]) for p in programs for k in FIELDS if p[k] is not None)
                        for b in bindings):raise ValueError('Library has no registered selected modifier adapter: '+key)
             if key=='interaction.selection.modifier_element_condition' and not any(all(p['element_condition'] in b.get('context',{}).get('element_conditions',[]) for p in programs if 'element_condition' in p) for b in bindings):
@@ -552,12 +596,12 @@ class ComponentLibrary:
     def prepare_native_bomblyzer_damage(self,data,damage,project=None,*,variant='BA',card_id):
         from native_bomblyzer import prepare_damage,COMPONENT
         from editor_core import empty_project,validate_project
-        if variant!='BA' or type(card_id) is not int or not 1<=card_id<=406:raise ValueError('Native Bomblyzer parameters require a supported BA metadata identity')
+        if variant not in ('BA','RJ') or type(card_id) is not int or not 1<=card_id<=406:raise ValueError('Native Bomblyzer parameters require a supported BA/RJ metadata identity')
         project=empty_project() if project is None else project;validate_project(project)
         result,current=prepare_damage(data,project,card_id,damage)
         row=self._data['components'].get(COMPONENT,{})
         bindings=([row['backend']] if row.get('backend') else [])+row.get('backend_bindings',[])
-        if not any(b['adapter']=='native_card_parameter' and b.get('context',{}).get('variant')=='BA' and b['context'].get('donor_ids')==[120]
+        if not any(b['adapter']=='native_card_parameter' and b.get('context',{}).get('variant')==variant and b['context'].get('donor_ids')==[120]
                 and b['context'].get('parameter')=='base_explosion_damage' and b['context'].get('damage_range',[1,0])[0]<=damage<=b['context'].get('damage_range',[1,0])[1] for b in bindings):
             raise ValueError('Library has no registered native Bomblyzer damage backend')
         return result,dict(status='NATIVE_BOMBLYZER_DAMAGE_REQUEST_VALIDATED',component_ids=[COMPONENT],card_id=card_id,donor_id=current['donor_id'],
@@ -566,7 +610,7 @@ class ComponentLibrary:
     def prepare_native_card_parameter(self,data,values,project=None,*,variant='BA',card_id):
         from native_card_parameters import prepare_threshold,COMPONENT,DARKNESS_COMPONENT
         from editor_core import empty_project,validate_project
-        if variant!='BA' or type(card_id) is not int or card_id not in {*range(1,398),399}:raise ValueError('Native card parameters require a mapped BA card identity')
+        if variant not in ('BA','RJ') or type(card_id) is not int or card_id not in {*range(1,398),399}:raise ValueError('Native card parameters require a mapped BA/RJ card identity')
         if not isinstance(values,dict) or set(values)!={'threshold_hp'}:raise ValueError('Native Black Hole requires threshold_hp only')
         project=empty_project() if project is None else project
         validate_project(project)
@@ -574,19 +618,19 @@ class ComponentLibrary:
         component=DARKNESS_COMPONENT if current['mode']==1 else COMPONENT
         row=self._data['components'].get(component,{})
         bindings=([row['backend']] if row.get('backend') else [])+row.get('backend_bindings',[])
-        if not any(b['adapter']=='native_card_parameter' and b.get('context',{}).get('variant')=='BA' and current['donor_id'] in b['context'].get('donor_ids',[]) and b['context'].get('mode')==current['mode'] and b['context'].get('threshold_hp_range',[1,0])[0]<=values['threshold_hp']<=b['context'].get('threshold_hp_range',[1,0])[1] for b in bindings):
+        if not any(b['adapter']=='native_card_parameter' and b.get('context',{}).get('variant')==variant and current['donor_id'] in b['context'].get('donor_ids',[]) and b['context'].get('mode')==current['mode'] and b['context'].get('threshold_hp_range',[1,0])[0]<=values['threshold_hp']<=b['context'].get('threshold_hp_range',[1,0])[1] for b in bindings):
             raise ValueError('Library has no registered native Black Hole parameter backend')
         return result,dict(status='NATIVE_CARD_PARAMETER_REQUEST_VALIDATED',component_ids=[component],card_id=card_id,donor_id=current['donor_id'],mode=current['mode'],variant=variant,threshold_hp=values['threshold_hp'],native_handler_preserved=True,writes_ROM=False)
 
     def prepare_selected_modifier(self,values,project=None,*,variant='BA',card_id=399):
         from editor_core import empty_project,validate_project
         from native_selected_modifier import validate_programs,FIELDS,validate_fields
-        if variant!='BA':raise ValueError('Selected modifiers are mapped for BA only;RJ isunmapped')
+        if variant not in ('BA','RJ'):raise ValueError('Selected modifier variant is not mapped')
         validate_fields(values)
         validate_programs([dict(card_id=card_id,**deepcopy(values))])
         result=deepcopy(empty_project() if project is None else project)
         result['cards'].setdefault(str(card_id),{})['selected_modifier']=deepcopy(values)
-        ids=self._admit_selected_modifiers(result);validate_project(result);self._admit_native_bundle(result)
+        ids=self._admit_selected_modifiers(result,variant);validate_project(result);self._admit_native_bundle(result,variant)
         return result,dict(status='EXPERIMENTAL_NATIVE_SELECTED_MODIFIER_REQUEST_VALIDATED',component_ids=ids,
             variant=variant,card_id=card_id,fields=[k for k in FIELDS if values[k] is not None]+(['element_condition'] if 'element_condition' in values else []),writes_ROM=False,
             phase='Native selection confirmation before casting',target='Previous queued card onlywhen nativeflags allow',

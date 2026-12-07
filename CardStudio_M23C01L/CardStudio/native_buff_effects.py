@@ -14,29 +14,11 @@ WARLOCK_CONTEXT_GUARDS=((0x213dd54,26,'340b085f8a7e1a0fe7e3d422d26373f410426567d
 
 def native_values(data,donor):
     from editor_core import verify_rom,offsets
-    from native_composite import overlay8
-    from legacy.nds import NDS
-    if verify_rom(data)!='CRBJ' or donor not in (203,250,271):raise ValueError('Native buff values are mapped for BA203/250/271 only')
-    _,effect=offsets('CRBJ',donor)
+    code=verify_rom(data)
+    if code not in ('CRBJ','CRRJ') or donor not in (203,250,271):raise ValueError('Native buff values require a mapped ROM and donor')
+    _,effect=offsets(code,donor)
     if data[effect+3]!=0x58 or data[effect]>>4!={203:1,250:0,271:2}[donor]:raise ValueError('Native buff descriptor mode/type changed')
-    at,size=struct.unpack_from('<II',data,0x50)
-    row=next((r for p in range(at,at+size,32) if (r:=struct.unpack_from('<8I',data,p))[0]==88),None)
-    fat=NDS(data).fat
-    if row is None or row[6]>=len(fat):raise ValueError('Native buff overlay88 missing')
-    a,b=fat[row[6]]
-    if row[1:4]!=(0x219b0a0,1312,0) or row[7] or hashlib.sha256(data[a:b]).hexdigest()!=BANK_SHA:
-        raise ValueError('Native buff overlay88 changed')
-    base,_,offset=overlay8(data)
-    signatures={0x216d8d4:'10b5041ca17f002902d0012908d010bd0121a177cef72cf9064858219bf65cf9201c2df0d3fb002802d0201cd0f7c4f910bdc046',
-        0x213ebf2:'607c01280bd11220205e002801dd401e60821220205e002801d10020607410bd',
-        0x2174c54:'8188002902d0491e81807047002181717047'}
-    for address,hexdata in signatures.items():
-        expected=bytes.fromhex(hexdata);pos=offset+address-base
-        if data[pos:pos+len(expected)]!=expected:raise ValueError('Native buff factory/consumer ABI changed')
-    if donor==271:
-        for address,size,digest in WARLOCK_CONTEXT_GUARDS:
-            pos=offset+address-base
-            if hashlib.sha256(data[pos:pos+size]).hexdigest()!=digest:raise ValueError('Native Warlock activation/protection/source consumer changed')
+    _guard_native_buff_code(data,donor)
     if donor==250:return dict(op='warrior_blood',**dict.fromkeys(WARRIOR_FIELDS,True))
     return dict(op='buster_max' if donor==203 else 'warlock_boost',duration_ticks=900 if donor==203 else 360)
 
@@ -50,6 +32,29 @@ def validate(op):
         if set(op)!={'op','duration_ticks'} or type(op['duration_ticks']) is not int or not 0<=op['duration_ticks']<=high:
             raise ValueError(op['op']+' duration outside native consumer range0..'+str(high))
     return deepcopy(op)
+
+
+def current_values(data,card_id,entry):
+    """Read a native buff form from validated ROM metadata or its draft."""
+    advanced=entry.get('advanced',{})
+    if advanced:
+        from native_utility_program import STATUS
+        if advanced.get('status')!=STATUS or len(advanced.get('operations',[]))!=1:
+            raise ValueError('Card does not use one native owner buff')
+        return dict(operation=validate(advanced['operations'][0]),delay_ticks=advanced['delay_ticks'])
+    from native_module import inspect_module
+    try:meta=inspect_module(data) or {}
+    except (AssertionError,IndexError,TypeError,struct.error) as exc:
+        raise ValueError('Stored owner-buff metadata is inconsistent') from exc
+    programs=meta.get('programme_groups',{}).get('utility',[]) if meta.get('mode')=='m23_native_module_bundle' else meta.get('programs',[])
+    for program in programs:
+        if program.get('card_id')!=card_id:continue
+        operations=program.get('operations',[])
+        if len(operations)==1 and operations[0].get('op') in OPS:
+            _guard_native_buff_code(data,{'buster_max':203,'warrior_blood':250,'warlock_boost':271}[operations[0]['op']])
+            return dict(operation=validate(operations[0]),delay_ticks=program['delay_ticks'])
+        raise ValueError('Stored card does not use one native owner buff')
+    return dict(operation=native_values(data,entry.get('effect_donor',card_id)),delay_ticks=2)
 
 def assembly(op,label):
     validate(op);kind=op['op'];done=label+'_done'
@@ -110,3 +115,32 @@ def assembly(op,label):
 {label}_bug_done:
 '''
     return text or ' nop\n'
+
+
+def _guard_native_buff_code(data,donor):
+    """Code/bank identity independent of an edited card descriptor."""
+    from editor_core import verify_rom
+    from native_composite import overlay8
+    from legacy.nds import NDS
+    if verify_rom(data)=='CRRJ':
+        from native_rj_module import require_engine
+        require_engine(data);return
+    if verify_rom(data)!='CRBJ':raise ValueError('Native buffs are not mapped for this ROM')
+    at,size=struct.unpack_from('<II',data,0x50)
+    row=next((r for p in range(at,at+size,32) if (r:=struct.unpack_from('<8I',data,p))[0]==88),None)
+    fat=NDS(data).fat
+    if row is None or row[6]>=len(fat):raise ValueError('Native buff overlay88 missing')
+    a,b=fat[row[6]]
+    if row[1:4]!=(0x219b0a0,1312,0) or row[7] or hashlib.sha256(data[a:b]).hexdigest()!=BANK_SHA:
+        raise ValueError('Native buff overlay88 changed')
+    base,_,offset=overlay8(data)
+    signatures={0x216d8d4:'10b5041ca17f002902d0012908d010bd0121a177cef72cf9064858219bf65cf9201c2df0d3fb002802d0201cd0f7c4f910bdc046',
+        0x213ebf2:'607c01280bd11220205e002801dd401e60821220205e002801d10020607410bd',
+        0x2174c54:'8188002902d0491e81807047002181717047'}
+    for address,hexdata in signatures.items():
+        expected=bytes.fromhex(hexdata);pos=offset+address-base
+        if data[pos:pos+len(expected)]!=expected:raise ValueError('Native buff factory/consumer ABI changed')
+    if donor==271:
+        for address,size,digest in WARLOCK_CONTEXT_GUARDS:
+            pos=offset+address-base
+            if hashlib.sha256(data[pos:pos+size]).hexdigest()!=digest:raise ValueError('Native Warlock activation/protection/source consumer changed')

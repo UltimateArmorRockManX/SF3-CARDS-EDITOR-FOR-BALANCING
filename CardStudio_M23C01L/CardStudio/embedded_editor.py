@@ -1,12 +1,18 @@
 """Notebook forms: keep editing in one application window."""
 import tkinter as tk
 from tkinter import ttk
+from ui_layout import ScrollFrame
 
 
 class EmbeddedEditor(ttk.Frame):
-    def __init__(self,app):
+    def __init__(self,app,*,scrollable=True):
         self.editor_app=app
         super().__init__(app.tabs)
+        self.actions=ttk.Frame(self);self.actions.pack(side='bottom',fill='x')
+        if scrollable:
+            self.viewport=ScrollFrame(self,fill_height=True);self.viewport.pack(fill='both',expand=True)
+            self.content=self.viewport.body
+        else:self.content=self
         app.tabs.add(self,text='Chỉnh card');app.tabs.select(self)
 
     def title(self,value):

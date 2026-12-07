@@ -3,6 +3,9 @@ import tkinter as tk
 from tkinter import ttk
 from card_names import card_label
 def add_card_navigation(parent,app,card_id):
+    # The application selector stays visible above every embedded editor.
+    # Reuse it rather than repeating a second card toolbar in each form.
+    if hasattr(app,'card_choice_var'):return app.card_choice_var
     bar=ttk.Frame(parent);bar.pack(fill='x',pady=(0,8))
     ttk.Label(bar,text='Card đang sửa').pack(side='left')
     choice=tk.StringVar(value=card_label(card_id))

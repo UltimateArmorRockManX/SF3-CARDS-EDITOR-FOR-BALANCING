@@ -8,7 +8,7 @@ from editor_core import editable_card_catalog
 class CardPicker(EmbeddedEditor):
     def __init__(self,app):
         rows=editable_card_catalog(app.romdata,app.project,experimental=bool(app.experimental_var.get()))
-        super().__init__(app);self.app=app;self.rows=rows;self.by_id={str(r['id']):r for r in rows}
+        super().__init__(app,scrollable=False);self.app=app;self.rows=rows;self.by_id={str(r['id']):r for r in rows}
         self.title('CardStudio — Chọn card để sửa');self.geometry('800x560');self.minsize(640,400);self.transient(app)
         body=ttk.Frame(self,padding=12);body.pack(fill='both',expand=True)
         ttk.Label(body,text='Chọn card cần chỉnh',font=('Segoe UI',12,'bold')).pack(anchor='w')

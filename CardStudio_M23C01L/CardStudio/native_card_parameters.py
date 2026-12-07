@@ -10,12 +10,17 @@ COMPONENT='effect.native.black_hole_threshold'
 DARKNESS_COMPONENT='effect.native.darkness_hole_threshold'
 
 def threshold_values(data,card_id,entry):
-    if verify_rom(data)!='CRBJ':raise ValueError('Native Black Hole threshold is mapped for BA only')
+    code=verify_rom(data)
+    if code not in ('CRBJ','CRRJ'):raise ValueError('Native Black Hole layout is not mapped')
     donor=entry.get('effect_donor',card_id)
     if donor not in DONORS or entry.get('advanced'):raise ValueError('This card does not use a mapped native Black Hole handler')
     _,effect,power=effective_metadata(data,card_id,entry)
     mode=1 if donor==197 else 0
     if effect[3]!=34 or effect[0]>>4!=mode:raise ValueError('Black Hole mode/type changed; native threshold contract is not applicable')
+    if code=='CRRJ':
+        from native_rj_module import require_engine
+        require_engine(data)
+        return dict(donor_id=donor,mode=mode,raw_power=power,threshold_hp=power if power<32768 else power-65536)
     from native_conditional_drain import native_bank
     from native_composite import overlay8
     native_bank(data)

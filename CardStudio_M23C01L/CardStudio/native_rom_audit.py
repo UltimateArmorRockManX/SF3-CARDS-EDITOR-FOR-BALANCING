@@ -15,19 +15,27 @@ from editor_core import offsets
 
 
 def inspect_bytes(raw: bytes) -> dict:
-    if raw[12:16] != b'CRBJ':
+    if raw[12:16] not in (b'CRBJ',b'CRRJ'):
         return {'status': 'UNSUPPORTED_ROM', 'game_code': raw[12:16].decode('ascii', errors='replace'),
                 'note': 'Native composite chỉ hỗ trợ Black Ace JP Rev01 M13'}
-    base,size,off = overlay8(raw)
-    pos=lambda a: off+a-base
+    code=raw[12:16].decode('ascii')
+    if code=='CRRJ':
+        from native_variant import NativeLayout
+        layout=NativeLayout('RJ');base,size,off=layout.overlay(raw)
+        pos=lambda a:off+layout.address(a)-base
+        hook_site,native_helper,cave=map(layout.address,(HOOK_SITE,NATIVE_HELPER,CAVE))
+    else:
+        base,size,off = overlay8(raw)
+        pos=lambda a: off+a-base
+        hook_site,native_helper,cave=HOOK_SITE,NATIVE_HELPER,CAVE
     site=raw[pos(HOOK_SITE):pos(HOOK_SITE)+4]
-    hook=site==thumb_bl(HOOK_SITE,CAVE)
-    unpatched=site==thumb_bl(HOOK_SITE,NATIVE_HELPER)
-    a,b=offsets('CRBJ',399)
+    hook=site==thumb_bl(hook_site,cave)
+    unpatched=site==thumb_bl(hook_site,native_helper)
+    a,b=offsets(code,399)
     image,palette=struct.unpack_from('<HH',raw,a+4)
     effect_type=raw[b+3]
     response={'status':'HOOK_PRESENT' if hook else 'HOOK_MISSING' if unpatched else 'HOOK_UNKNOWN',
-      'game_code':'CRBJ', 'rom_sha256':hashlib.sha256(raw).hexdigest(),
+      'game_code':code, 'rom_sha256':hashlib.sha256(raw).hexdigest(),
       'hook_present':hook,'hook_bytes':site.hex(),
       'card_id':399,'effect_type':f'0x{effect_type:02X}',
       'icon_image_index':image,'icon_palette_index':palette,
@@ -64,7 +72,7 @@ def inspect_bytes(raw: bytes) -> dict:
         elif 'programs' in module:
             response.update(status='SOURCE_PROGRAM_PATCH_VERIFIED_ON_DISK',native_source_programs=module['programs'])
         return response
-    if hook:
+    if hook and code=='CRBJ':
         cave=raw[pos(CAVE):pos(CAVE)+0xE8]
         for mode in LEGACY_MODES:
             expected=bytearray((Path(__file__).parent/'native_payloads'/f'{mode}.bin').read_bytes())
@@ -100,7 +108,7 @@ def inspect_file(path: Path) -> dict:
         from native_selected_modifier import project_spec as selected_spec,MODE as SELECTED_MODE
         if selected_spec(project):
             r['manifest_selected_mode']='m23_selected_modifier_composite' if r['manifest_selected_mode'] else SELECTED_MODE
-        if sum(bool(spec(project)) for spec in [project_spec,utility_spec,authored_spec])>1:r['manifest_selected_mode']='m23_native_module_bundle'
+        if sum(bool(spec(project)) for spec in [project_spec,utility_spec,authored_spec])>1 or r.get('game_code')=='CRRJ' and selected_spec(project) and any(spec(project) for spec in [project_spec,utility_spec,authored_spec]):r['manifest_selected_mode']='m23_native_module_bundle'
         r['manifest_selected_mode_matches_disk']=r['manifest_selected_mode']==r.get('mode_detected')
     else:
         r['manifest_present']=False

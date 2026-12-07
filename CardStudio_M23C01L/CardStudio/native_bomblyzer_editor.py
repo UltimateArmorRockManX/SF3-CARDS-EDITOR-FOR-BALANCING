@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk,messagebox
 from embedded_editor import EmbeddedEditor
+from editor_core import verify_rom
 from editor_navigation import add_card_navigation
 from native_bomblyzer import native_values,COMPONENT
 
@@ -9,6 +10,9 @@ def uses_bomblyzer_editor(app,card):
     if app.romdata is None:return False
     entry=app.project['cards'].get(str(card),{})
     if entry.get('effect_donor',card)!=120 or entry.get('advanced'):return False
+    try:app.component_library_pane.library.prepare_source_program([{} for _ in range(6)],card_id=card,donor_id=120)
+    except (ValueError,AttributeError):pass
+    else:return False
     try:
         native_values(app.romdata,card,entry);app.component_library_pane.library.component(COMPONENT);return True
     except (ValueError,KeyError):return False
@@ -19,7 +23,7 @@ class NativeBomblyzerEditor(EmbeddedEditor):
         current=native_values(app.romdata,self.card_id,app.project['cards'].get(str(self.card_id),{}))
         self.damage=tk.StringVar(value=str(current['base_explosion_damage']));self.saved_value=self.damage.get()
         super().__init__(app);self.title('Bomblyzer · kích nổ vật thể')
-        outer=ttk.Frame(self,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
+        outer=ttk.Frame(self.content,padding=18);outer.pack(fill='both',expand=True);add_card_navigation(outer,app,self.card_id)
         ttk.Label(outer,text='Bomblyzer · kích nổ các vật thể trên sân',font=('Segoe UI',12,'bold')).pack(anchor='w',pady=8)
         row=ttk.Frame(outer);row.pack(anchor='w',pady=10)
         ttk.Label(row,text='Damage cơ sở mỗi vụ nổ (0–32767)').pack(side='left');ttk.Entry(row,textvariable=self.damage,width=12).pack(side='left',padx=12)
@@ -34,7 +38,7 @@ class NativeBomblyzerEditor(EmbeddedEditor):
         try:
             if not self.is_dirty():self.app.info('Không có thay đổi damage Bomblyzer.');return True
             if int(self.app.id_var.get())!=self.card_id or self.app.loaded_card_id!=self.card_id:raise ValueError('Chọn lại đúng card trước khi lưu')
-            result,_=self.library.prepare_native_bomblyzer_damage(self.app.romdata,int(self.damage.get()),project=self.app.project,card_id=self.card_id)
+            result,_=self.library.prepare_native_bomblyzer_damage(self.app.romdata,int(self.damage.get()),project=self.app.project,variant='RJ' if verify_rom(self.app.romdata)=='CRRJ' else 'BA',card_id=self.card_id)
             self.app.validate_source_library(result);self.app.project=result;self.app.load_card();self.app.damage_editor.refresh()
             self.saved_value=self.damage.get();self.app.tabs.select(self);self.app.info(f'Đã lưu damage Bomblyzer cho ID{self.card_id}. Có thể tiếp tục sửa.');return True
         except ValueError as e:self.error(e);return False

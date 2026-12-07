@@ -30,6 +30,15 @@ def recognize(data):
         arc=SFArc(fs.get_file(path));count=len(msg_records(decrypt_msg(raw_entry(arc.entries[group]))))
         if count!=expected:raise UnsafeROM('Đọc được ROM nhưng bố cục bảng tên/mô tả card chưa được hỗ trợ')
         counts.append(count)
+    # A validated RJ engine/module identifies its own card-table layout.
+    # Reopening an export must not depend on a private reference ROM folder.
+    import struct
+    if struct.unpack_from('<4I',data,0x20)==(0x4000,0x2000800,0x2000000,0xe5064):
+        from native_rj_module import native_engine_matches
+        if native_engine_matches(data):
+            return LayoutROM(data,'CRRJ',dict(method='VALIDATED_RJ_NATIVE_ENGINE_AND_MSG_LAYOUT',
+                filename_used=False,name_count=counts[0],description_count=counts[1],
+                input_sha256=sha(data),native_engine_installation=False))
     matches=[]
     for code in TABLES:
         base=reference(code)

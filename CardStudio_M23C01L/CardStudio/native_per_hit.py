@@ -25,12 +25,26 @@ FLAG_FIELDS={'iframe_grant':0x100,'pierce_invulnerability':0x8,'flinch':0x1,
              **GUARD_REMOVAL_FIELDS,'sword':0x200,'wind':0x2,'break':0x10}
 GUARD_REMOVAL_SEMANTICS='Per-hit native source flags remove the named consumer guards before status requests from the same hit. Blind/confuse and gravity/knockback are coupled native groups. Missing/null inherits; false clears only source removal flags, without adding target protection. This does not establish all equipped ability identities, permanent equipment removal, or true Invincible bypass.'
 FLINCH_SEMANTICS='Native source bit0 reaction request, independent of iframe grant and paralysis. Null inherits; false clears only the source bit. Target guards/primary status may suppress the short reaction; the native guarded fallback can clear freeze/bubble. No knockback or guaranteed interruption.'
-KNOCKBACK_SEMANTICS='Native slot7 distance request in cells,0..4; not a duration. Null inherits;0 clears only this source request. Facing/context determine native direction; immunity, occupied cells and board edges remain native. Does not stop an active target displacement or guarantee the requested distance.'
+KNOCKBACK_SEMANTICS='Native signed slot7 distance request in cells,-4..4; positive pushes and negative pulls relative to native facing. Not a duration. Null inherits;0 clears only this source request. Immunity, occupied cells, board edges and target context remain native. Does not stop an active target displacement or guarantee the requested distance.'
 # Native request-vector slots; HP Bug uses a level, knockback a cell count.
 EFFECT_FIELDS={'paralysis':(0,'duration_ticks',3600),'blind':(1,'duration_ticks',3600),
                'confuse':(2,'duration_ticks',3600),'freeze':(3,'duration_ticks',3600),
                'bubble':(4,'duration_ticks',3600),'gravity':(5,'duration_ticks',3600),
                'hp_bug':(6,'level',9),'knockback':(7,'distance_cells',4)}
+
+
+def effect_minimum(name):
+    return -4 if name=='knockback' else 0
+
+
+def effect_value_valid(name,value):
+    return type(value) is int and effect_minimum(name)<=value<=EFFECT_FIELDS[name][2]
+
+
+def decode_effect_request(name,raw):
+    """Decode the native u16 storage, retaining signed displacement requests."""
+    value=raw-0x10000 if name=='knockback' and raw&0x8000 else raw
+    return value if effect_value_valid(name,value) else None
 
 
 def effect_rows(hit):
@@ -89,8 +103,8 @@ def validate_hit(h, *, allow_terrain=False):
             if not isinstance(setting,dict) or set(setting)!={field}:
                 raise ValueError(name+' requires '+field+' only')
             value=setting[field]
-            if value is not None and (type(value) is not int or not 0<=value<=limit):
-                raise ValueError(name+'.'+field+f' must be null/inherit or integer0..{limit}')
+            if value is not None and not effect_value_valid(name,value):
+                raise ValueError(name+'.'+field+f' must be null/inherit or integer{effect_minimum(name)}..{limit}')
     return h
 
 

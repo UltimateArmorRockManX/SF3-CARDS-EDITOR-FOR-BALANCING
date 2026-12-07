@@ -3,6 +3,7 @@ from copy import deepcopy
 import tkinter as tk
 from tkinter import ttk,messagebox
 from embedded_editor import EmbeddedEditor
+from editor_core import verify_rom
 from native_selected_modifier import FIELDS
 
 LABELS={'power_bonus':'Cộng sát thương (0–1000)',
@@ -11,8 +12,12 @@ LABELS={'power_bonus':'Cộng sát thương (0–1000)',
 CONDITIONS={'Không giới hạn hệ':None,'Hỏa':'fire','Thủy':'aqua','Điện':'elec','Mộc':'wood'}
 NATIVE_PLUS_IDS={125,149,254,255,256,257}
 
-def current_values(entry,card_id,library):
+def current_values(entry,card_id,library,data=None):
     if 'selected_modifier' in entry:return deepcopy(entry['selected_modifier'])
+    if data is not None:
+        from native_selected_modifier import current_values as stored_values
+        stored=stored_values(data,card_id,entry)
+        if stored is not None:return stored
     donor=entry.get('effect_donor',card_id)
     values=dict(power_bonus=10,paralysis_ticks=None,gravity_ticks=None)
     if donor==125:values.update(power_bonus=None,gravity_ticks=library.component('interaction.selection.native_gravity_plus_125')['contract']['gravity_request'])
@@ -23,13 +28,13 @@ def current_values(entry,card_id,library):
 
 class SelectedModifierEditor(EmbeddedEditor):
     def __init__(self,app):
-        if app.romdata is None or app.romdata[12:16]!=b'CRBJ':raise ValueError('Mở ROM Black Ace trước khi chỉnh modifier.')
+        if app.romdata is None or verify_rom(app.romdata) not in ('CRBJ','CRRJ'):raise ValueError('Open a supported BA or RJ ROM first.')
         library=app.component_library_pane.library
         if library is None:raise ValueError('Chưa nạp thư viện hiệu ứng.')
         self.card_id=int(app.id_var.get());self.library=library;self.app=app
-        values=current_values(app.project['cards'].get(str(self.card_id),{}),self.card_id,library)
+        values=current_values(app.project['cards'].get(str(self.card_id),{}),self.card_id,library,app.romdata)
         super().__init__(app);self.title(f'Card ID{self.card_id} — Sửa card đã chọn trước');self.transient(app);self.geometry('650x450');self.minsize(620,430)
-        outer=ttk.Frame(self,padding=18);outer.pack(fill='both',expand=True)
+        outer=ttk.Frame(self.content,padding=18);outer.pack(fill='both',expand=True)
         ttk.Label(outer,text='Áp dụng lúc xác nhận chọn card',font=('Arial',12,'bold')).pack(anchor='w')
         ttk.Label(outer,text=f'Khi chọn ID{self.card_id}, các giá trị dưới đây sửa card đã chọn ngay trước nó, nếu card trước đủ điều kiện của game. Modifier được dùng trong bước chọn, trước lúc tung đòn.',wraplength=600).pack(anchor='w',pady=(8,12))
         form=ttk.Frame(outer);form.pack(fill='x');self.values={}
@@ -44,7 +49,7 @@ class SelectedModifierEditor(EmbeddedEditor):
         self.saved_state=self.state()
         ttk.Label(outer,text='Trống: giữ giá trị của card trước. 0 ở ô trạng thái: xóa yêu cầu sắp dùng, không xóa trạng thái đang có trên mục tiêu. Cộng sát thương được giới hạn ở 1000.',wraplength=600).pack(anchor='w',pady=(12,8))
         ttk.Label(outer,text='Thứ tự: chọn card → modifier sửa profile → cấu hình riêng của từng hit → game xử lý va chạm và kháng trạng thái.\nƯớc tính khi bộ đếm chạy liên tục: 30 nhịp trạng thái ≈ 1 giây; đồng hồ này khác timeline hành động.',wraplength=600).pack(anchor='w')
-        foot=ttk.Frame(outer);foot.pack(side='bottom',fill='x',pady=(14,0))
+        foot=ttk.Frame(self.actions);foot.pack(side='bottom',fill='x',pady=(14,0))
         ttk.Button(foot,text='Lưu modifier vào project',command=self.apply).pack(side='right')
         ttk.Button(foot,text='Gỡ modifier của card này',command=self.remove).pack(side='left')
         ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
@@ -55,7 +60,7 @@ class SelectedModifierEditor(EmbeddedEditor):
     def is_dirty(self):return self.state()!=self.saved_state
 
     def reload_values(self):
-        values=current_values(self.app.project['cards'].get(str(self.card_id),{}),self.card_id,self.library)
+        values=current_values(self.app.project['cards'].get(str(self.card_id),{}),self.card_id,self.library,self.app.romdata)
         for key,var in self.values.items():var.set('' if values[key] is None else str(values[key]))
         self.condition.set(next(k for k,v in CONDITIONS.items() if v==values.get('element_condition')))
         self.saved_state=self.state()
@@ -73,7 +78,7 @@ class SelectedModifierEditor(EmbeddedEditor):
             if not self.is_dirty():self.app.info('Không có thay đổi hiệu ứng hỗ trợ.');return True
             values={key:int(var.get()) if var.get().strip() else None for key,var in self.values.items()}
             if CONDITIONS[self.condition.get()] is not None:values['element_condition']=CONDITIONS[self.condition.get()]
-            result,_=self.library.prepare_selected_modifier(values,project=self.app.project,card_id=self.card_id)
+            result,_=self.library.prepare_selected_modifier(values,project=self.app.project,variant='RJ' if verify_rom(self.app.romdata)=='CRRJ' else 'BA',card_id=self.card_id)
             return self.commit(result)
         except ValueError as e:self.error(e);return False
 

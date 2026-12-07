@@ -29,6 +29,12 @@ def has_drains(programs):
 
 
 def native_bank(raw):
+    if raw[12:16]==b'CRRJ':
+        from native_variant import NativeLayout
+        layout=NativeLayout('RJ');base,size,offset=layout.overlay(raw,43);bank=raw[offset:offset+size]
+        if base!=layout.address(BASE) or size!=SIZE or hashlib.sha256(bank).hexdigest()!=layout.profile['engine_overlay_sha256']['43']:
+            raise ValueError('RJ native drain component changed')
+        return bank
     table,length=struct.unpack_from('<II',raw,0x50)
     rows=[struct.unpack_from('<8I',raw,at) for at in range(table,table+length,32)]
     row=next(row for row in rows if row[0]==43)
@@ -51,13 +57,18 @@ def branch(address,target,blx=False):
 
 def relocated_bank(raw,symbols):
     original=native_bank(raw);bank=bytearray(original);base=symbols['drain_bank']
+    layout=None
+    if raw[12:16]==b'CRRJ':
+        from native_variant import NativeLayout
+        layout=NativeLayout('RJ')
     if base%4 or symbols['drain_bank_end']-base!=SIZE:raise ValueError('Drain bank alignment or extent changed')
     for offset,target,blx,code in EXTERNAL_BRANCHES:
-        if original[offset:offset+4]!=bytes.fromhex(code) or branch(BASE+offset,target,blx).hex()!=code:
+        expected=branch(layout.address(BASE)+offset,layout.address(target),blx) if layout else bytes.fromhex(code)
+        if original[offset:offset+4]!=expected or branch(BASE+offset,target,blx).hex()!=code:
             raise ValueError('Drain external call signature changed')
-        bank[offset:offset+4]=branch(base+offset,target,blx)
+        bank[offset:offset+4]=branch(base+offset,layout.address(target) if layout else target,blx)
     for offset,value in INTERNAL_POINTERS:
-        if struct.unpack_from('<I',original,offset)[0]!=value:raise ValueError('Drain internal pointer signature changed')
+        if struct.unpack_from('<I',original,offset)[0]!=(layout.address(value) if layout else value):raise ValueError('Drain internal pointer signature changed')
         struct.pack_into('<I',bank,offset,base+value-BASE)
     # A private instance owns its rate; native damage mode2 remains unchanged.
     for offset,name in [(0x144,'drain_apply'),(0x272,'drain_child_allocate'),(0x292,'drain_child_construct')]:

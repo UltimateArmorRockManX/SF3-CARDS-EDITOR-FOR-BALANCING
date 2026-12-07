@@ -16,6 +16,15 @@ HOOKS=[dict(address=0x021302e0,original=0x2e952500,symbol='selected_modifier_ent
 FIELDS=('power_bonus','paralysis_ticks','gravity_ticks')
 ELEMENT_CONDITIONS={'fire':1,'aqua':2,'elec':3,'wood':4}
 
+def current_values(raw,card_id,entry):
+    if 'selected_modifier' in entry:return deepcopy(entry['selected_modifier'])
+    from native_module import inspect_module
+    module=inspect_module(raw)
+    if not module:return None
+    rows=module.get('programs',[]) if module.get('mode')==MODE else module.get('selected_modifiers',[])
+    p=next((p for p in rows if p['card_id']==card_id),None)
+    return {k:deepcopy(v) for k,v in p.items() if k!='card_id'} if p else None
+
 def validate_fields(values):
     if not isinstance(values,dict) or set(values) not in (set(FIELDS),set(FIELDS)|{'element_condition'}):
         raise ValueError('Selected modifier requires three nullable fields and optional element_condition')
@@ -174,6 +183,9 @@ def assembly(programs):
 
 
 def build_module(baseline,prepared,programs,reserve=0x4000):
+    if baseline[12:16]==b'CRRJ':
+        from native_rj_module import build_module as build_rj
+        return build_rj(baseline,prepared,programs,style='selected',reserve=reserve)
     if hashlib.sha256(baseline).hexdigest()!=M13_BA:raise ValueError('Exact owned BA M13 required;RJ unmapped')
     programs=validate_programs(programs)
     if reserve!=0x4000:raise ValueError('Selected modifier requires bounded16K reservation')

@@ -14,9 +14,13 @@ def validate(op):
 def native_values(data,donor):
     from editor_core import verify_rom,offsets
     from native_composite import overlay8
-    if verify_rom(data)!='CRBJ' or donor!=121:raise ValueError('Native Divide Line values are mapped for BA121 only')
-    _,effect=offsets('CRBJ',donor)
+    code=verify_rom(data)
+    if code not in ('CRBJ','CRRJ') or donor!=121:raise ValueError('Native Divide Line requires a mapped ROM and donor121')
+    _,effect=offsets(code,donor)
     if data[effect:effect+8]!=bytes.fromhex('2000002600000000'):raise ValueError('Native Divide Line descriptor changed')
+    if code=='CRRJ':
+        from native_rj_module import require_engine
+        require_engine(data);return dict(op='divide_line',columns=[0,1,2])
     base,_,offset=overlay8(data)
     for address,size,digest in GUARDS:
         start=offset+address-base

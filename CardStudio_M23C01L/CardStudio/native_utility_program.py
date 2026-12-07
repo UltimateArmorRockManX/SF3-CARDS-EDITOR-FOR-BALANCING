@@ -18,6 +18,7 @@ MODE='m23_utility_programs'
 HOOK=0x02153f0c
 ORIGINAL=0x02153f24
 DONOR=126
+SCENE_OPERATIONS=frozenset(('restore_health','field_object','buster_max','warrior_blood','warlock_boost'))
 PANEL_KINDS=(0,2,3,4,6,7,8,9,10,13,14,15,16,17)
 
 
@@ -88,9 +89,26 @@ def project_spec(project):
         if not isinstance(advanced,dict) or advanced.get('status')!=STATUS:continue
         card=int(key)
         if str(card)!=key or card not in {*range(1,398),399}:raise ValueError('Utility card identity is not mapped')
-        if set(advanced)!={'status','delay_ticks','operations'}:raise ValueError('Utility requires status/delay_ticks/operations')
+        fields={'status','delay_ticks','operations'}
+        if not fields<=set(advanced) or set(advanced)-fields-{'owner_scope'}:raise ValueError('Utility requires status/delay_ticks/operations and optional owner_scope')
+        if 'owner_scope' in advanced and (advanced['owner_scope']!='scene_players' or entry.get('effect_donor',card)!=DONOR):
+            raise ValueError('Scene utility scope requires the mapped Recover action')
         integer(advanced['delay_ticks'],0,255,'Utility action delay')
         operations=validate_operations(advanced['operations'])
+        donor=entry.get('effect_donor',card)
+        if donor in (124,205):
+            kind='mega_crusher' if donor==124 else 'doppel_mirror'
+            if len(operations)!=1 or operations[0].get('op')!='field_object' or operations[0].get('kind')!=kind or advanced['delay_ticks']!=0:
+                raise ValueError('Native field object action requires its matching single operation and delay0')
+            programs.append(dict(card_id=card,donor_id=donor,action_type=80 if donor==124 else 84,delay_ticks=0,operations=operations))
+            continue
+        if 'owner_scope' in advanced and any(op['op'] not in SCENE_OPERATIONS for op in operations):
+            raise ValueError('Scene utility scope is not mapped for this operation')
+        if entry.get('effect_donor',card)==200:
+            if len(operations)!=1 or operations[0]['op']!='mu_rejection' or advanced['delay_ticks']!=0:
+                raise ValueError('Native Mu Rejection keeps donor200 and requires one operation/delay0')
+            programs.append(dict(card_id=card,donor_id=200,action_type=91,delay_ticks=0,operations=operations))
+            continue
         if any(op['op']=='double_stone' for op in operations):
             if len(operations)!=1 or entry.get('effect_donor',card)!=119 or advanced['delay_ticks']!=0:
                 raise ValueError('Double Stone HP keeps native119 and requires one operation/delay0')
@@ -99,6 +117,7 @@ def project_spec(project):
         if entry.get('effect_donor',card)!=DONOR:raise ValueError('Utility program requires mapped Recover10 donor126')
         programs.append(dict(card_id=card,donor_id=DONOR,action_type=0x57,
             delay_ticks=advanced['delay_ticks'],operations=validate_operations(advanced['operations'])))
+        if 'owner_scope' in advanced:programs[-1]['owner_scope']=advanced['owner_scope']
     if len(programs)>16:raise ValueError('Utility allocation supports at most16 card programs')
     if programs:
         if project.get('native_composite') is not None or project.get('action_plan') is not None:
@@ -252,13 +271,25 @@ def function_source(program,index,*,set_delay=True):
 
 
 def module_source(programs):
+    from native_mu_rejection import native_program as native_mu,native_source
+    if any(native_mu(p) for p in programs):
+        tail='\n.align 2\nmodule_ctor_table: .word 0\n'
+        normal=module_source([p for p in programs if not native_mu(p)])
+        assert normal.endswith(tail)
+        return normal[:-len(tail)]+native_source(programs)+tail
     from native_double_stone import native_program,render
     native=[p for p in programs if native_program(p)]
     if native:
         tail='\n.align 2\nmodule_ctor_table: .word 0\n'
         normal=module_source([p for p in programs if not native_program(p)])
         assert normal.endswith(tail)
-        return normal[:-len(tail)]+render(native)+tail
+        stone_source=render(native)
+        from native_field_objects import parameter_kinds
+        if parameter_kinds(programs):
+            needle='double_stone_base_initializer:\n push {r0-r7,lr}\n sub sp,#4\n'
+            assert needle in stone_source
+            stone_source=stone_source.replace(needle,needle+' ldr r0,[sp,#4]\n bl field_object_clear_reused\n',1)
+        return normal[:-len(tail)]+stone_source+tail
     source=source_header([]).replace('module_ctor_table: .word 0','')
     source+='''.global utility_init_wrapper
 .thumb_func
@@ -289,9 +320,14 @@ utility_recover:
  ldrh r6,[r5,#8]
 '''
     for i,p in enumerate(programs):
+        from native_field_action import native as native_field
+        if native_field(p):continue
+        legacy_guard=(f' ldr r2,=0x021C18AC\n cmp r0,r2\n bne utility_next_{i}\n'
+            if any(q.get('owner_scope')=='scene_players' for q in programs) and p.get('owner_scope')!='scene_players' else '')
         source+=f''' ldr r2,={p['card_id']}
  cmp r6,r2
  bne utility_next_{i}
+{legacy_guard}\
  ldr r3,=utility_program_{i}
  blx r3
  add sp,#4
@@ -309,22 +345,72 @@ utility_next_{i}:
 .align 2
 .ltorg
 '''
-    source+=''.join(function_source(p,i) for i,p in enumerate(programs))
+    from native_field_action import native as native_field,render as native_field_source
+    source+=''.join(function_source(p,i) for i,p in enumerate(programs) if not native_field(p))
+    from native_field_objects import parameter_source
+    source+=parameter_source(programs)
+    source+=native_field_source(programs)
+    if any(p.get('owner_scope')=='scene_players' for p in programs):
+        old=' ldr r2,=0x021C18AC\n cmp r0,r2\n beq utility_player\n'
+        assert source.count(old)==1
+        source=source.replace(old,' bl utility_scene_owner_valid\n cmp r0,#1\n ldr r0,[sp,#4]\n beq utility_player\n',1)
+        from native_scene_source import HELPER
+        source+=HELPER.replace('scene_source_owner','utility_scene_owner')
     return source+'\n.align 2\nmodule_ctor_table: .word 0\n'
 
 
+def _program_entry(program):
+    advanced=dict(status=STATUS,delay_ticks=program['delay_ticks'],operations=program['operations'])
+    if 'owner_scope' in program:advanced['owner_scope']=program['owner_scope']
+    return dict(effect_donor=program['donor_id'],advanced=advanced)
+
+
+def current_values(data,card_id,entry):
+    """Recover stored operations and scope from a verified module, without pinning."""
+    if entry.get('advanced') is not None:return None
+    from native_module import inspect_module
+    try:module=inspect_module(data)
+    except (AssertionError,KeyError,TypeError) as exc:raise ValueError('Stored utility module could not be verified') from exc
+    if not module:return None
+    rows=module.get('programme_groups',{}).get('utility',[]) if module.get('mode')=='m23_native_module_bundle' else module.get('programs',[]) if module.get('mode')==MODE else []
+    program=next((p for p in rows if p['card_id']==card_id),None)
+    if program is None or entry.get('effect_donor',program['donor_id'])!=program['donor_id']:return None
+    if module.get('variant')=='RJ':
+        from native_rj_module import require_engine
+        require_engine(data)
+        result=_program_entry(program);project_spec(dict(cards={str(card_id):result}));return deepcopy(result)
+    for op in program['operations']:
+        if op['op'] in ('buster_max','warrior_blood','warlock_boost'):
+            from native_buff_effects import _guard_native_buff_code
+            _guard_native_buff_code(data,{'buster_max':203,'warrior_blood':250,'warlock_boost':271}[op['op']])
+        elif op['op']=='field_object':
+            from native_field_objects import _abi_view
+            _abi_view(data)
+    result=_program_entry(program);project_spec(dict(cards={str(card_id):result}));return deepcopy(result)
+
+
+def _guard_scene_identity(data,programs):
+    from native_field_action import native as native_field
+    if not any(p.get('owner_scope')=='scene_players' or native_field(p) for p in programs):return
+    base,_,offset=overlay8(data);at=offset+0x217d234-base
+    if data[at:at+8]!=bytes.fromhex('bdb01302bdb11302'):raise ValueError('Native utility PLAYER type changed')
+
+
 def build_module(baseline,prepared,programs,reserve=DEFAULT_RESERVE):
+    if baseline[12:16]==b'CRRJ':
+        from native_rj_module import build_module as build_rj
+        return build_rj(baseline,prepared,programs,style='utility',reserve=reserve)
     from native_double_stone import guard_native_code as guard_stone
     guard_stone(baseline,prepared,programs)
     from native_field_objects import guard_native_code as guard_objects
     guard_objects(baseline,prepared,programs)
-    from native_mu_rejection import guard_native_code as guard_mu
+    from native_mu_rejection import guard_native_code as guard_mu,native_program as native_mu
     guard_mu(baseline,prepared,programs)
     from native_field_effect import guard_native_code
     guard_native_code(baseline,prepared,programs)
     if hashlib.sha256(baseline).hexdigest()!=M13_BA:raise ValueError('Exact BA M13 required for utility code; RJ is unmapped')
-    cards={str(p['card_id']):dict(effect_donor=p['donor_id'],advanced=dict(status=STATUS,
-        delay_ticks=p['delay_ticks'],operations=p['operations'])) for p in programs}
+    _guard_scene_identity(prepared,programs)
+    cards={str(p['card_id']):_program_entry(p) for p in programs}
     if not programs or project_spec(dict(cards=cards))!=programs:raise ValueError('Validated unique utility records required')
     if type(reserve) is not int or reserve%0x1000 or not 0x1000<=reserve<=0x10000:raise ValueError('Invalid utility reservation')
     origin=ARENA_HI-reserve;base,_,offset=overlay8(prepared);pos=lambda a:offset+a-base
@@ -351,7 +437,8 @@ def build_module(baseline,prepared,programs,reserve=DEFAULT_RESERVE):
     struct.pack_into('<I',staged,arena_pos,origin)
     for h in hooks:staged[pos(h['address']):pos(h['address'])+4]=hook_bytes(h,symbols[h['symbol']])
     from native_double_stone import mutable_regions
-    regions=mutable_regions(symbols,origin,programs)
+    from native_field_objects import parameter_regions
+    regions=mutable_regions(symbols,origin,programs)+parameter_regions(symbols,origin,programs)
     meta=dict(schema='sf3-native-module-v1',mode=MODE,module_id=module_id,ram_address=origin,
         reserve_bytes=reserve,payload_bytes=len(payload),payload_sha256=hashlib.sha256(payload).hexdigest(),
         loader_bytes=len(loader),loader_sha256=hashlib.sha256(loader).hexdigest(),symbols=symbols,programs=programs,hooks=hooks)
@@ -364,18 +451,22 @@ def build_module(baseline,prepared,programs,reserve=DEFAULT_RESERVE):
         hooks=[dict(address=hex(h['address']),original=hex(h['original']),symbol=h['symbol'],**({'encoding':h['encoding']} if 'encoding' in h else {})) for h in hooks],
         **(dict(mutable_regions=regions) if regions else {}),
         source_sha256=hashlib.sha256(source.encode()).hexdigest(),
-        semantics=('Native Double Stone action36/inputs are retained and object HP is authored after native init; other utility operations keep their own mapped Recover action' if regions else
+        semantics=('Native Mu Rejection action91/camera/activation is retained; its configured timer is changed only at the original native grant call' if any(native_mu(p) for p in programs) else
+            'Native Double Stone action36/inputs are retained and object HP is authored after native init; other utility operations keep their own mapped Recover action' if regions else
             'Ordered utility operations replace Recover initialization for explicit PLAYER card IDs; native consumers and protection/panel gates retained'))
 
 
 def inspect_module(raw,fs,meta):
     result=inspect_source_module(raw,fs,meta)
-    cards={str(p['card_id']):dict(effect_donor=p['donor_id'],advanced=dict(status=STATUS,
-        delay_ticks=p['delay_ticks'],operations=p['operations'])) for p in meta['programs']}
+    _guard_scene_identity(raw,meta['programs'])
+    cards={str(p['card_id']):_program_entry(p) for p in meta['programs']}
     assert project_spec(dict(cards=cards))==meta['programs']
     assert meta['hooks']==program_hooks(meta['programs'])
     return result
 
 def program_hooks(programs):
     from native_double_stone import native_program,hooks
-    return ([dict(address=HOOK,original=ORIGINAL,symbol='utility_init_wrapper')] if any(not native_program(p) for p in programs) else [])+hooks(programs)
+    from native_field_objects import parameter_hooks
+    from native_mu_rejection import native_program as native_mu,native_hooks
+    from native_field_action import native as native_field,hooks as field_hooks
+    return ([dict(address=HOOK,original=ORIGINAL,symbol='utility_init_wrapper')] if any(not native_program(p) and not native_mu(p) and not native_field(p) for p in programs) else [])+hooks(programs)+parameter_hooks(programs)+native_hooks(programs)+field_hooks(programs)

@@ -23,7 +23,10 @@ def compose_creator_hook(hooks):
     """Run Stone capture before the source callback, sharing one native call."""
     selected=[h for h in hooks if h['address']==0x21381e0]
     if len(selected)<2:return hooks
-    if len(selected)!=2 or {h['symbol'] for h in selected}!={'source__type95_context_initializer','utility__double_stone_base_initializer'} or any(h['original']!=0x2136ee4 or h.get('encoding') for h in selected):
+    names={h['symbol'] for h in selected}
+    valid_names=({'source__type95_context_initializer','utility__double_stone_base_initializer'},
+        {'source__type95_context_initializer','utility__field_object_base_initializer'})
+    if len(selected)!=2 or names not in valid_names or any(h['original']!=0x2136ee4 or h.get('encoding') for h in selected):
         raise ValueError('Unmapped shared native creator hook')
     result=[]
     for h in hooks:
@@ -33,16 +36,25 @@ def compose_creator_hook(hooks):
 
 def creator_dispatch_source(hooks,symbols):
     if not any(h['symbol']=='bundle_stone_creator_dispatch' for h in hooks):return ''
+    captures=''
+    if 'utility__field_object_clear_reused' in symbols:
+        captures+=f''' ldr r0,[sp,#4]
+ ldr r3,={symbols['utility__field_object_clear_reused']|1}
+ blx r3
+'''
+    if 'utility__double_stone_capture_actor' in symbols:
+        captures+=f''' ldr r0,[sp,#4]
+ ldr r1,[sp,#44]
+ ldr r2,[sp,#28]
+ ldr r3,={symbols['utility__double_stone_capture_actor']|1}
+ blx r3
+'''
     return f'''.global bundle_stone_creator_dispatch
 .thumb_func
 bundle_stone_creator_dispatch:
  push {{r0-r7,lr}}
  sub sp,#4
- ldr r0,[sp,#4]
- ldr r1,[sp,#44]
- ldr r2,[sp,#28]
- ldr r3,={symbols['utility__double_stone_capture_actor']|1}
- blx r3
+{captures}\
  add sp,#4
  ldr r3,[sp,#32]
  mov lr,r3
@@ -68,6 +80,9 @@ def _build_child(baseline,prepared,style,programs,reserve):
 
 
 def build_module(baseline,prepared,source_programs,utility_programs,authored_programs,selected_modifiers=None):
+    if baseline[12:16]==b'CRRJ':
+        from native_rj_module import build_bundle
+        return build_bundle(baseline,prepared,source_programs,utility_programs,authored_programs,selected_modifiers)
     if hashlib.sha256(baseline).hexdigest()!=M13_BA:raise ValueError('Native bundle requires exact owned BA baseline;RJ unmapped')
     groups=dict(source=source_programs,utility=utility_programs,authored=authored_programs)
     if sum(bool(p) for p in groups.values())<2:raise ValueError('Bundle requires at least two programme styles')

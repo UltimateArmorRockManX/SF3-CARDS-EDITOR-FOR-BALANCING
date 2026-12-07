@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 from embedded_editor import EmbeddedEditor
 from card_names import card_label,english_name
-from native_per_hit import FLAG_FIELDS,EFFECT_FIELDS,GUARD_REMOVAL_FIELDS,validate_hit
+from native_per_hit import FLAG_FIELDS,EFFECT_FIELDS,GUARD_REMOVAL_FIELDS,validate_hit,effect_minimum
 from native_source_program import DONORS,STATUS as SOURCE_STATUS,row_policy
 from native_authored_action import STATUS as ACTION_STATUS
 from hit_elements import ELEMENT_BITS,ELEMENT_LABELS,ATTRIBUTE_LABELS
@@ -17,7 +17,7 @@ MODE_ACTION='Tự soạn hiệu ứng'
 MODE_NATIVE='Chỉnh hiệu ứng có sẵn'
 OPERATIONS={'Tạo đòn đánh 1 ô':'emit_source','Nhấp nháy bảo vệ':'ordinary_invisible','Lá chắn (Barrier)':'barrier','Tốc độ thanh Custom':'gauge_rate','Hút HP có điều kiện':'conditional_drain'}
 FLAG_LABELS=['Tạo nhấp nháy sau hit','Xuyên nhấp nháy đang có','Gây khựng người','Gỡ chống khựng','Gỡ chống tê liệt','Gỡ chống đóng băng','Gỡ chống bong bóng','Gỡ chống mù / lú','Gỡ chống hút / đẩy lùi']
-EFFECT_LABELS=['Tê liệt','Mù','Lú lẫn','Đóng băng','Bong bóng','Lực hút','HP Bug (cấp)','Đẩy lùi (ô)']
+EFFECT_LABELS=['Tê liệt','Mù','Lú lẫn','Đóng băng','Bong bóng','Lực hút','HP Bug (cấp)','Đẩy / kéo (ô)']
 
 
 def timeline_time(value):
@@ -36,10 +36,10 @@ def default_operation(kind='emit_source'):
         'conditional_drain':dict(op='conditional_drain',threshold_hp=100,hp_per_update=1)}[kind])
 
 
-def registered_donors(library):
+def registered_donors(library,card_id=399,variant='BA'):
     result={}
     for donor,(_,_,count) in DONORS.items():
-        try:library.prepare_source_program([{} for _ in range(count)],donor_id=donor)
+        try:library.prepare_source_program([{} for _ in range(count)],donor_id=donor,card_id=card_id,variant=variant)
         except ValueError:continue
         result[donor]=count
     return result
@@ -47,16 +47,17 @@ def registered_donors(library):
 
 class EffectDraft:
     """Own the draft without changing the application's project or ROM."""
-    def __init__(self,advanced=None,donor=None):
+    def __init__(self,advanced=None,donor=None,variant='BA'):
         if advanced is not None and not isinstance(advanced,dict):raise ValueError('Hiệu ứng nâng cao phải là một object JSON')
-        advanced=deepcopy(advanced or {});self.mode='action';self.finish_tick=9;self.template=None;self.native_donor=donor or 1
-        self.rows=[dict(tick=0,operation=default_operation())];self.native_cache={};self.identity_cache={}
+        advanced=deepcopy(advanced or {});self.variant=variant;self.mode='action';self.finish_tick=9;self.template=None;self.native_donor=donor or 1
+        self.rows=[dict(tick=0,operation=default_operation())];self.native_cache={};self.identity_cache={};self.scope_cache={}
         if advanced.get('status')==ACTION_STATUS:
             self.finish_tick=advanced['finish_tick'];self.template=donor
             self.rows=[dict(tick=s['tick'],operation=deepcopy(op)) for s in advanced['steps'] for op in s['operations']]
         elif advanced.get('status')==SOURCE_STATUS:
             self.mode='native';self.native_cache[self.native_donor]=deepcopy(advanced['multi_hit']['hits'])
             self.identity_cache[self.native_donor]=advanced.get('source_identity','legacy_adjacency')
+            self.scope_cache[self.native_donor]=advanced.get('owner_scope')
 
     def hits(self):
         return self.native_cache.setdefault(self.native_donor,[{} for _ in range(DONORS[self.native_donor][2])])
@@ -64,59 +65,69 @@ class EffectDraft:
     def prepare(self,library,project,card_id):
         if self.mode=='native':
             identity='captured_factory' if any(h.get('terrain') is not None for h in self.hits()) else self.identity_cache.get(self.native_donor)
-            return library.prepare_source_program(self.hits(),project=project,card_id=card_id,donor_id=self.native_donor,source_identity=identity)
+            return library.prepare_source_program(self.hits(),project=project,card_id=card_id,donor_id=self.native_donor,source_identity=identity,owner_scope=self.scope_cache.get(self.native_donor),variant=self.variant)
         steps=[dict(tick=tick,operations=[deepcopy(r['operation']) for r in rows])
             for tick,rows in groupby(sorted(self.rows,key=lambda r:r['tick']),key=lambda r:r['tick'])]
         candidate=deepcopy(project);candidate['cards'].setdefault(str(card_id),{}).pop('effect_donor',None)
-        return library.prepare_authored_action(steps,finish_tick=self.finish_tick,project=candidate,card_id=card_id,template_id=self.template)
+        return library.prepare_authored_action(steps,finish_tick=self.finish_tick,project=candidate,card_id=card_id,template_id=self.template,variant=self.variant)
 
 
 class HitForm(ttk.LabelFrame):
     def __init__(self,parent):
-        super().__init__(parent,text='Khi phần đòn đánh đang chọn trúng mục tiêu',padding=8);self.original={};self.power=tk.StringVar()
+        super().__init__(parent,text='Hit settings',padding=8);self.original={};self.power=tk.StringVar()
         self.inherited={};self.displayed={};self.flag_choices={}
-        ttk.Label(self,text='Sát thương riêng (0–1000)').grid(row=0,column=0,sticky='w')
-        ttk.Entry(self,textvariable=self.power,width=9).grid(row=0,column=1,sticky='w',pady=3)
-        self.power_hint=tk.StringVar();ttk.Label(self,textvariable=self.power_hint,wraplength=560).grid(row=1,column=0,columnspan=2,sticky='w')
-        elements=ttk.LabelFrame(self,text='Hệ gây damage của phần đòn này · chọn kết hợp',padding=5);elements.grid(row=2,column=0,columnspan=2,sticky='ew',pady=5)
+        from ui_layout import ScrollFrame
+        self.columnconfigure(0,weight=1);self.rowconfigure(0,weight=1)
+        self.sections=ttk.Notebook(self);self.sections.grid(row=0,column=0,sticky='nsew')
+        self.pages={}
+        for key,label in [('damage','Damage'),('flags','Flags'),('status','Status'),('guards','Guards'),('terrain','Panels'),('help','Details')]:
+            page=ScrollFrame(self.sections,padding=6);self.sections.add(page,text=label)
+            self.pages[key]=page.body;page.body.columnconfigure(0,weight=1)
+        basics=self.pages['damage'];self.help_body=self.pages['help']
+        ttk.Label(basics,text='Sát thương riêng (0–1000)').grid(row=0,column=0,sticky='w')
+        ttk.Entry(basics,textvariable=self.power,width=9).grid(row=0,column=1,sticky='w',pady=3)
+        self.power_hint=tk.StringVar();ttk.Label(basics,textvariable=self.power_hint,wraplength=560).grid(row=1,column=0,columnspan=2,sticky='w')
+        elements=ttk.LabelFrame(basics,text='Damage elements',padding=5);elements.grid(row=2,column=0,columnspan=2,sticky='ew',pady=5)
         self.element_inherit=tk.BooleanVar(value=True);self.element_choices={};self.element_checks=[]
-        ttk.Checkbutton(elements,text='Theo game',variable=self.element_inherit,command=self.update_elements_state).pack(side='left',padx=(0,10))
-        for key,label in ELEMENT_LABELS.items():
+        ttk.Checkbutton(elements,text='Theo game',variable=self.element_inherit,command=self.update_elements_state).grid(row=0,column=0,columnspan=3,sticky='w')
+        for index,(key,label) in enumerate(ELEMENT_LABELS.items()):
             var=tk.BooleanVar();self.element_choices[key]=var
-            box=ttk.Checkbutton(elements,text=label,variable=var);box.pack(side='left',padx=4);self.element_checks.append(box)
-        self.element_hint=tk.StringVar();ttk.Label(elements,textvariable=self.element_hint).pack(side='left',padx=8)
-        attributes=ttk.LabelFrame(self,text='Thuộc tính của cùng phần đòn · có thể cùng bật',padding=5);attributes.grid(row=3,column=0,columnspan=2,sticky='ew')
-        flags=ttk.Frame(self);flags.grid(row=5,column=0,columnspan=2,sticky='ew');self.flags={}
-        reactions=ttk.LabelFrame(flags,text='Phản ứng khi trúng',padding=5);reactions.pack(fill='x',pady=(3,5))
-        removals=ttk.LabelFrame(flags,text='Gỡ kháng của phần đòn này · game vẫn xét điều kiện',padding=5);removals.pack(fill='x')
+            box=ttk.Checkbutton(elements,text=label,variable=var);box.grid(row=1+index//2,column=index%2,sticky='w',padx=4);self.element_checks.append(box)
+        self.element_hint=tk.StringVar();ttk.Label(elements,textvariable=self.element_hint,wraplength=240).grid(row=3,column=0,columnspan=3,sticky='w',pady=3)
+        attributes=ttk.LabelFrame(self.pages['flags'],text='Hit attributes',padding=5);attributes.grid(row=0,column=0,sticky='ew')
+        flags=basics;self.flags={}
+        reactions=ttk.LabelFrame(self.pages['flags'],text='Phản ứng khi trúng',padding=5);reactions.grid(row=1,column=0,sticky='ew',pady=5)
+        removals=ttk.LabelFrame(self.pages['guards'],text='Gỡ kháng của phần đòn này · game vẫn xét điều kiện',padding=5);removals.grid(row=0,column=0,sticky='ew')
         for i,((key,_),label) in enumerate(zip(FLAG_FIELDS.items(),FLAG_LABELS)):
+            if key in ATTRIBUTE_LABELS:continue
             position=i if i<3 else i-3
-            cell=ttk.Frame(reactions if i<3 else removals);cell.grid(row=position//3,column=position%3,sticky='w',padx=(0,8),pady=2)
-            ttk.Label(cell,text=label).pack(anchor='w');var=tk.StringVar(value=TRI[0]);self.flags[key]=var
+            cell=ttk.Frame(reactions if i<3 else removals);cell.grid(row=position//2,column=position%2,sticky='w',padx=(0,8),pady=2)
+            ttk.Label(cell,text=label,wraplength=220).pack(anchor='w');var=tk.StringVar(value=TRI[0]);self.flags[key]=var
             box=ttk.Combobox(cell,textvariable=var,values=TRI,state='readonly',width=18);box.pack(anchor='w');self.flag_choices[key]=box
         for index,(key,label) in enumerate(ATTRIBUTE_LABELS.items()):
             cell=ttk.Frame(attributes);cell.grid(row=0,column=index,sticky='w',padx=(0,8))
             ttk.Label(cell,text=label).pack(anchor='w');var=tk.StringVar(value=TRI[0]);self.flags[key]=var
-            box=ttk.Combobox(cell,textvariable=var,values=TRI,state='readonly',width=18);box.pack(anchor='w');self.flag_choices[key]=box
-        effects=ttk.LabelFrame(self,text='Trạng thái yêu cầu khi trúng (đơn vị: nhịp trạng thái)',padding=5);effects.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(6,2));self.effects={};self.effect_hints={}
+            box=ttk.Combobox(cell,textvariable=var,values=TRI,state='readonly',width=14);box.pack(anchor='w');self.flag_choices[key]=box
+        effects=ttk.LabelFrame(self.pages['status'],text='Trạng thái yêu cầu khi trúng (đơn vị: nhịp trạng thái)',padding=5);effects.grid(row=0,column=0,columnspan=2,sticky='ew',pady=(6,2));self.effects={};self.effect_hints={}
         for i,((name,(_,field,limit)),label) in enumerate(zip(EFFECT_FIELDS.items(),EFFECT_LABELS)):
             var=tk.StringVar();self.effects[name]=var
-            ttk.Label(effects,text=f'{label} (0–{limit})').grid(row=i//2,column=2*(i%2),sticky='w',padx=(0,5),pady=3)
-            cell=ttk.Frame(effects);cell.grid(row=i//2,column=2*(i%2)+1,sticky='w',padx=(0,12))
+            cell=ttk.Frame(effects);cell.grid(row=i//2,column=i%2,sticky='nw',padx=(0,12),pady=5)
+            ttk.Label(cell,text=f'{label} ({effect_minimum(name)}–{limit})').pack(anchor='w')
             ttk.Entry(cell,textvariable=var,width=8).pack(anchor='w')
-            hint=tk.StringVar();self.effect_hints[name]=hint;ttk.Label(cell,textvariable=hint,foreground='#456').pack(anchor='w')
-        ttk.Label(self,text='Bỏ “Theo game” để chọn nhiều hệ; bỏ chọn cả bốn là không hệ. Điện + Gỗ có thể cùng đi với Kiếm + Break.\nGiá trị theo game đã biết được hiện sẵn; chỉ xem không biến chúng thành số cố định. Sửa ô để ghi đè; xóa ô để dùng lại game.\n“Chưa phân loại” không có nghĩa là 0. Cờ “Khởi tạo” là dữ liệu ban đầu; nguồn đòn có thể thay đổi sau đó.\n0: không yêu cầu trạng thái đó, không xóa trạng thái đang có. Thứ tự: gỡ kháng → yêu cầu trạng thái; game vẫn xét bảo vệ và ưu tiên. Nhịp trạng thái khác nhịp timeline.',wraplength=590).grid(row=6,column=0,columnspan=2,sticky='w',pady=(5,0))
+            hint=tk.StringVar();self.effect_hints[name]=hint;ttk.Label(cell,textvariable=hint,foreground='#456',wraplength=220).pack(anchor='w')
+            if name=='knockback':ttk.Label(cell,text='Âm: kéo; dương: đẩy; 0: tắt yêu cầu.',foreground='#456').pack(anchor='w')
+        ttk.Label(self.help_body,text='Bỏ “Theo game” để chọn nhiều hệ; bỏ chọn cả bốn là không hệ. Điện + Gỗ có thể cùng đi với Kiếm + Break.\nGiá trị theo game đã biết được hiện sẵn; chỉ xem không biến chúng thành số cố định. Sửa ô để ghi đè; xóa ô để dùng lại game.\n“Chưa phân loại” không có nghĩa là 0. Cờ “Khởi tạo” là dữ liệu ban đầu; nguồn đòn có thể thay đổi sau đó.\n0: không yêu cầu trạng thái đó, không xóa trạng thái đang có. Thứ tự: gỡ kháng → yêu cầu trạng thái; game vẫn xét bảo vệ và ưu tiên. Nhịp trạng thái khác nhịp timeline.',wraplength=590).grid(row=0,column=0,sticky='w',pady=(5,0))
 
     def update_elements_state(self):
         inherited=self.element_inherit.get()
         for box in self.element_checks:box.configure(state='disabled' if inherited else 'normal')
         known=self.inherited.get('source_elements');initial=self.inherited.get('initial_elements')
-        self.element_hint.set('Theo đòn' if inherited and known is not None else 'Khởi tạo card' if inherited and initial is not None else 'Chưa phân loại' if inherited else 'Chọn hệ')
+        self.element_hint.set(self.inherited.get('conditional_source_elements') if inherited and self.inherited.get('conditional_source_elements') else 'Theo đòn' if inherited and known is not None else 'Khởi tạo card' if inherited and initial is not None else 'Chưa phân loại' if inherited else 'Chọn hệ')
 
     def load(self,hit,inherited=None):
         self.original=deepcopy(hit);self.inherited=deepcopy(inherited or {});self.displayed={}
         if not hasattr(self,'terrain'):
-            self.terrain=TerrainForm(self);self.terrain.grid(row=7,column=0,columnspan=2,sticky='ew',pady=6)
+            self.terrain=TerrainForm(self.pages['terrain']);self.terrain.grid(row=0,column=0,columnspan=2,sticky='ew',pady=6)
         self.terrain.load(hit.get('terrain'),self.inherited.get('terrain'))
         self.element_inherit.set(hit.get('elements') is None)
         baseline=self.inherited.get('source_elements',self.inherited.get('initial_elements'))
@@ -124,14 +135,18 @@ class HitForm(ttk.LabelFrame):
         for key,var in self.element_choices.items():var.set(key in active)
         self.update_elements_state()
         power=hit.get('power')
-        inherited_power=power is None and 'power' in self.inherited
+        inherited_power=power is None and type(self.inherited.get('power')) is int
         self.power.set(str(self.inherited['power']) if inherited_power else '' if power is None else str(power))
         if inherited_power:self.displayed['power']=self.power.get()
         self.power_hint.set('Đầu vào cơ sở của game; công thức riêng có thể thay đổi damage thực tế.' if inherited_power else 'Đã đặt damage riêng cho phần đòn này.' if power is not None else 'Chưa xác định damage của mẫu nguồn.')
         if inherited_power and self.inherited.get('power_input_kind')=='native_fixed_source':
             self.power_hint.set('Đầu vào cố định của nguồn này. Nhập số để chỉnh riêng.')
+        if power is None and self.inherited.get('conditional_source_power'):
+            self.power_hint.set(self.inherited['conditional_source_power'])
         for key,var in self.flags.items():
-            if key in self.inherited.get('source_flags',{}) or key in GUARD_REMOVAL_FIELDS:
+            if key in self.inherited.get('conditional_source_flags',{}):
+                label='Trigger-dependent'
+            elif key in self.inherited.get('source_flags',{}) or key in GUARD_REMOVAL_FIELDS:
                 value=self.inherited.get('source_flags',{}).get(key)
                 label='Nguồn: Bật' if value is True else 'Nguồn: Tắt' if value is False else 'Nguồn: '+value if isinstance(value,str) else 'Chưa phân loại'
             else:
@@ -139,6 +154,12 @@ class HitForm(ttk.LabelFrame):
                 label=('Khởi tạo: Bật' if initial else 'Khởi tạo: Tắt') if initial is not None else TRI[0]
             self.flag_choices[key].configure(values=(label,TRI[1],TRI[2]))
             var.set(label if hit.get(key) is None else TRI[1] if hit[key] else TRI[2]);self.displayed[key]=label
+            box=self.flag_choices[key]
+            conditional=self.inherited.get('conditional_source_flags',{}).get(key)
+            if conditional and hit.get(key) is None:
+                if not hasattr(box,'conditional_hint'):box.conditional_hint=ttk.Label(box.master,wraplength=180,foreground='#456')
+                box.conditional_hint.configure(text=conditional);box.conditional_hint.pack(anchor='w')
+            elif hasattr(box,'conditional_hint'):box.conditional_hint.pack_forget()
         for name,var in self.effects.items():
             setting=(hit.get('effects') or {}).get(name);field=EFFECT_FIELDS[name][1]
             value=setting.get(field) if isinstance(setting,dict) else None
@@ -146,7 +167,7 @@ class HitForm(ttk.LabelFrame):
             inherited_value=baseline.get(field) if value is None else None
             var.set(str(inherited_value) if inherited_value is not None else '' if value is None else str(value))
             if inherited_value is not None:self.displayed[name]=var.get()
-            self.effect_hints[name].set('Theo game' if inherited_value is not None else 'Đã chỉnh' if value is not None else 'Chưa phân loại')
+            self.effect_hints[name].set('Theo game' if inherited_value is not None else 'Đã chỉnh' if value is not None else self.inherited.get('conditional_source_effects',{}).get(name,'Chưa phân loại'))
 
     def value(self):
         result=deepcopy(self.original)
@@ -218,13 +239,23 @@ class EffectEditor(EmbeddedEditor):
         card_id=int(app.id_var.get())
         text=app.advanced.get('1.0','end').strip();advanced=json.loads(text) if text else {}
         donor=int(app.donor_var.get()) if app.donor_var.get().strip() else None
-        draft=EffectDraft(advanced,donor);donors=registered_donors(library)
+        if not advanced and app.romdata is not None:
+            from native_source_program import current_values
+            stored=current_values(app.romdata,card_id,app.project['cards'].get(str(card_id),{}))
+            if stored is not None:advanced=stored['advanced'];donor=stored['effect_donor']
+            else:
+                from native_authored_action import current_values as authored_values
+                advanced=authored_values(app.romdata,card_id,app.project['cards'].get(str(card_id),{})) or {}
+        from editor_core import verify_rom
+        variant='RJ' if app.romdata is not None and verify_rom(app.romdata)=='CRRJ' else 'BA'
+        draft=EffectDraft(advanced,donor,variant);donors=registered_donors(library,card_id,variant)
         if not advanced and card_id<=397 and donor in donors:draft.mode='native'
         if not donors:raise ValueError('Thư viện chưa có adapter nguồn được đăng ký')
         if draft.native_donor not in donors:
             if draft.mode=='native':raise ValueError('Mẫu native của card này chưa có binding trong thư viện đang mở')
             draft.native_donor=next(iter(donors))
-        super().__init__(app);self.app=app;self.library=library;self.card_id=card_id;self.draft=draft;self.donors=donors;self.selected=None;self.busy=False;self.checked=set();self.active_rows=()
+        super().__init__(app,scrollable=False);self.app=app;self.library=library;self.card_id=card_id;self.draft=draft;self.donors=donors;self.selected=None;self.busy=False;self.checked=set();self.active_rows=()
+        self.loaded_advanced=deepcopy(advanced)
         self.operations=dict(OPERATIONS)
         try:library.prepare_authored_action([dict(tick=0,operations=[default_operation('conditional_drain')])],finish_tick=9,card_id=card_id)
         except ValueError:self.operations={k:v for k,v in self.operations.items() if v!='conditional_drain'}
@@ -236,12 +267,11 @@ class EffectEditor(EmbeddedEditor):
         outer=ttk.Frame(self,padding=12);outer.pack(fill='both',expand=True)
         from editor_navigation import add_card_navigation
         self.target_choice=add_card_navigation(outer,app,self.card_id)
-        ttk.Label(outer,text=f'Card {self.card_id} · Thư viện v{self.library.version}',font=('Segoe UI',13,'bold')).pack(anchor='w')
-        ttk.Label(outer,text='Chọn bước hoặc phần đòn đánh để chỉnh riêng. Áp dụng lưu card vào project trong bộ nhớ; lưu project hoặc xuất ROM để giữ kết quả.',wraplength=1000).pack(anchor='w',pady=(3,8))
         bar=ttk.Frame(outer);bar.pack(fill='x')
         mode=ttk.Combobox(bar,textvariable=self.mode_var,values=[MODE_ACTION,MODE_NATIVE],state='readonly',width=23);mode.pack(side='left');mode.bind('<<ComboboxSelected>>',self.change_mode)
         self.native_bar=ttk.Frame(bar);ttk.Label(self.native_bar,text='Lấy mẫu từ card ID').pack(side='left',padx=(12,4))
         donor_box=ttk.Combobox(self.native_bar,textvariable=self.donor_choice_var,values=[card_label(i) for i in self.donors],state='readonly',width=32);donor_box.pack(side='left');donor_box.bind('<<ComboboxSelected>>',self.choose_donor_label)
+        self.upgrade_backend=ttk.Button(self.native_bar,text='Update summon backend',command=lambda:self.apply(upgrade_backend=True))
         self.action_bar=ttk.Frame(bar)
         for label,var in [('Kết thúc ở nhịp',self.finish),('Card mẫu (có thể trống)',self.template)]:
             ttk.Label(self.action_bar,text=label).pack(side='left',padx=(12,4));ttk.Entry(self.action_bar,textvariable=var,width=7).pack(side='left')
@@ -252,40 +282,41 @@ class EffectEditor(EmbeddedEditor):
         if app.project.get('native_composite') is not None or app.project.get('action_plan') is not None:
             ttk.Checkbutton(outer,text='Thay cấu hình chuỗi / Wave allocated cũ bằng hành vi này khi áp dụng',variable=self.replace_legacy).pack(anchor='w',pady=(6,0))
         split=ttk.Panedwindow(outer,orient='horizontal');split.pack(fill='both',expand=True,pady=10)
-        left=ttk.Frame(split);right=ttk.Frame(split);split.add(left,weight=1);split.add(right,weight=3)
-        self.tree=ttk.Treeview(left,columns=('tick','kind','power'),show='tree headings',height=15,selectmode='extended')
-        self.tree.heading('#0',text='Chọn');self.tree.column('#0',width=47,stretch=False)
+        left=ttk.Frame(split);right=ttk.Frame(split);split.add(left,weight=0);split.add(right,weight=1)
+        self.after_idle(lambda:split.sashpos(0,285) if split.winfo_exists() else None)
+        self.tree=ttk.Treeview(left,columns=('tick','kind','power'),show='tree headings',height=6,selectmode='extended')
+        self.tree.heading('#0',text='Chọn');self.tree.column('#0',width=36,stretch=False)
         for key,label,width in [('tick','Bắt đầu',155),('kind','Thao tác',145),('power','Sát thương',135)]:self.tree.heading(key,text=label);self.tree.column(key,width=width,stretch=key=='kind')
-        self.tree.pack(fill='both',expand=True);self.tree.bind('<<TreeviewSelect>>',self.select_row)
+        tree_scroll=ttk.Scrollbar(left,orient='vertical',command=self.tree.yview);tree_scroll.pack(side='right',fill='y');self.tree.configure(yscrollcommand=tree_scroll.set);self.tree.pack(fill='both',expand=True);self.tree.bind('<<TreeviewSelect>>',self.select_row)
         self.tree.bind('<Button-1>',self.check_row)
         bulk=ttk.Frame(left);bulk.pack(fill='x',pady=4)
         ttk.Button(bulk,text='Chọn tất cả hit',command=self.check_all_hits).pack(side='left')
         ttk.Button(bulk,text='Bỏ chọn',command=self.clear_checked).pack(side='left',padx=4)
         self.bulk_hint=tk.StringVar();ttk.Label(left,textvariable=self.bulk_hint,wraplength=285).pack(anchor='w')
-        buttons=ttk.Frame(left);buttons.pack(fill='x',pady=6)
+        buttons=ttk.Frame(left);buttons.pack(fill='x',pady=6);self.row_buttons=buttons
         self.add=ttk.Button(buttons,text='Thêm bước',command=self.add_row);self.add.pack(side='left')
         self.remove=ttk.Button(buttons,text='Xóa bước',command=self.remove_row);self.remove.pack(side='left',padx=4)
         self.move_up=ttk.Button(buttons,text='↑',width=3,command=lambda:self.move_row(-1));self.move_up.pack(side='left')
         self.move_down=ttk.Button(buttons,text='↓',width=3,command=lambda:self.move_row(1));self.move_down.pack(side='left',padx=3)
-        self.note=tk.StringVar();ttk.Label(left,textvariable=self.note,wraplength=285).pack(anchor='w',pady=5)
+        self.note=tk.StringVar()
         self.current_native=tk.StringVar()
-        # Scroll the form so every field remains reachable on smaller screens.
-        canvas=tk.Canvas(right,highlightthickness=0);scroll=ttk.Scrollbar(right,orient='vertical',command=canvas.yview);canvas.configure(yscrollcommand=scroll.set)
-        scroll.pack(side='right',fill='y');canvas.pack(side='left',fill='both',expand=True);form=ttk.Frame(canvas);item=canvas.create_window((0,0),window=form,anchor='nw')
-        self.form=form;self.form_canvas=canvas
-        ttk.Label(form,textvariable=self.current_native,wraplength=590,foreground='#345').pack(anchor='w',pady=(0,8))
-        form.bind('<Configure>',lambda _:(canvas.configure(scrollregion=canvas.bbox('all')),self.wrap_form_labels()))
-        canvas.bind('<Configure>',lambda e:(canvas.itemconfigure(item,width=e.width),self.wrap_form_labels()))
+        from ui_layout import ScrollFrame
+        viewport=ScrollFrame(right,fill_height=True);viewport.pack(fill='both',expand=True)
+        form=viewport.body;self.form=form;self.form_canvas=viewport.canvas
+        form.bind('<Configure>',lambda _:self.wrap_form_labels(),add='+')
         self.tick=tk.StringVar();self.kind=tk.StringVar();self.params={key:tk.StringVar() for key in ['forward_tiles','column_offset','lifetime_ticks','duration_ticks','kind','strength','step_per_update','threshold_hp','hp_per_update']}
         self.op_bar=ttk.LabelFrame(form,text='Thời điểm và thao tác',padding=8);self.op_bar.pack(fill='x',pady=(0,7))
         ttk.Label(self.op_bar,text='Bắt đầu ở nhịp').grid(row=0,column=0,sticky='w');ttk.Entry(self.op_bar,textvariable=self.tick,width=9).grid(row=0,column=1,sticky='w',padx=5)
         self.tick_hint=tk.StringVar();ttk.Label(self.op_bar,textvariable=self.tick_hint).grid(row=0,column=2,sticky='w')
         self.operation_box=ttk.Combobox(self.op_bar,textvariable=self.kind,values=list(self.operations),state='readonly',width=27);self.operation_box.grid(row=1,column=0,columnspan=2,sticky='w',pady=4);self.operation_box.bind('<<ComboboxSelected>>',self.change_operation)
-        self.param_frame=ttk.LabelFrame(form,text='Tham số thao tác',padding=8);self.param_frame.pack(fill='x',pady=(0,7));self.hit=HitForm(form);self.hit.pack(fill='x')
-        foot=ttk.Frame(outer);foot.pack(fill='x');ttk.Button(foot,text='Áp dụng và lưu card vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
-        ttk.Label(foot,text='Hiệu ứng hiện hỗ trợ Black Ace. Chưa có trình chỉnh trực quan động tác / animation / object.',wraplength=600).pack(side='left')
+        self.param_frame=ttk.LabelFrame(form,text='Tham số thao tác',padding=8);self.param_frame.pack(fill='x',pady=(0,7));self.hit=HitForm(form);self.hit.pack(fill='both',expand=True)
+        ttk.Label(self.hit.help_body,textvariable=self.current_native,wraplength=560,foreground='#345').grid(row=1,column=0,sticky='w',pady=8)
+        ttk.Label(self.hit.help_body,textvariable=self.note,wraplength=560).grid(row=2,column=0,sticky='w',pady=8)
+        foot=ttk.Frame(self.actions,padding=(12,6));foot.pack(fill='x');ttk.Button(foot,text='Áp dụng và lưu card vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
+        ttk.Label(foot,text='Changes are saved to the project.',wraplength=320).pack(side='left')
         self.hit.power.trace_add('write',self.preview_row);self.tick.trace_add('write',self.preview_row)
         self.refresh(0)
+        self.tree.configure(displaycolumns=('kind','power') if self.draft.mode=='native' else ('tick','kind','power'))
         self.saved_state=self.draft_state()
 
     def error(self,error):self.app.error(error)
@@ -293,13 +324,7 @@ class EffectEditor(EmbeddedEditor):
     def entries(self):return self.draft.rows if self.draft.mode=='action' else self.draft.hits()
 
     def wrap_form_labels(self):
-        width=max(250,self.form_canvas.winfo_width()-48)
-        def visit(widget):
-            for child in widget.winfo_children():
-                if isinstance(child,ttk.Label) and child.cget('wraplength') and int(float(str(child.cget('wraplength'))))>0:
-                    if int(float(str(child.cget('wraplength'))))!=width:child.configure(wraplength=width)
-                visit(child)
-        visit(self.form)
+        self.form_canvas.master._layout()
 
     def ordered_indices(self):
         return sorted(range(len(self.draft.rows)),key=lambda i:self.draft.rows[i]['tick']) if self.draft.mode=='action' else list(range(len(self.entries())))
@@ -326,22 +351,31 @@ class EffectEditor(EmbeddedEditor):
         values=list(self.row_values(self.selected))
         if self.draft.mode=='native' or self.draft.rows[self.selected]['operation']['op']=='emit_source':
             text=self.hit.power.get().strip()
-            values[2]=self.inherited_power_label() if not text or text==self.hit.displayed.get('power') else text
+            values[2]=self.inherited_power_label(self.selected) if not text or text==self.hit.displayed.get('power') else text
         if self.draft.mode=='action':values[0]=timeline_time(self.tick.get())
         self.tree.item(str(self.selected),values=values)
 
     def row_values(self,index):
         row=self.entries()[index];native=self.draft.mode=='native';op={} if native else row['operation'];hit=row if native else op.get('hit',{})
         if native:
+            usage=getattr(self,'native_row_plan',None)
+            if usage and index in usage['unused_rows']:
+                return index+1,'Không dùng với card gốc này','—'
             family=DONORS[self.draft.native_donor][0]
             label=('Nguồn lăn','Nổ khi nhấn Up')[index] if family=='rolling_nuts' else ('Nhánh đi','Vòng chuyển hướng','Nhánh quay về')[index] if family=='shuriken' else (f'Mũi tên {index+1}' if index<3 else f'Ô nền {index-2}') if family=='skull_arrow' else f'Đoạn đường {index+1}' if family=='dancing_blade' else f'Pha va chạm {index+1}' if family=='kogarashi' else 'Nguồn / pha native'
+            if family=='anti_sword_counter':label=('Sword counter: first strike','Sword counter: second strike')[index]
+            if family=='trap_counter':label='Trap counterattack'
+            if family=='bomblyzer':label=('Rock cubes','Side A objects','Side B objects')[index//2]+f' · {index%2+1} / 2'
             if family=='meteor':label=f'Vị trí mẫu {index+1}'
+            if family=='anger_fire':label=f'Anger Fire · {index+1} / 3'
             if family=='meteor_of_crimson':label=f'Crimson Dragon · đợt phun {index+1} / 2'
             if family=='death_scythe':label=('Trước khi mở rộng','Vùng rộng: pha 1','Vùng rộng: pha 2','Vùng rộng: pha 3')[index]
             if family=='thunder':label=f'Ô trước {index//3+1}, cột {index%3+1}'
             if family=='ice_spinning':label=f'Bộ đếm di chuyển còn {12-index}'
             if family=='mummy_hand':label=f'Ô trước {index//3+1}, cột {index%3+1}'
             if family=='flame':label=f'Ô trước {index//3+1}, cột {index%3+1}'
+            if family=='mini_grenade' and self.draft.native_donor==275 and usage:
+                label=f'Big Grenade · {usage["active_rows"].index(index)+1} / 3'
             if family=='stealth_laser':label=f'Đợt laser {index+1}'
             if family=='mad_vulcan':label=f'Viên đạn {index+1}'
             if family=='smile_coin':label=f'Pha xu: bộ đếm còn {3-index}'
@@ -410,10 +444,20 @@ class EffectEditor(EmbeddedEditor):
             if family=='grave_joker':label=('Quan tài bay','Quan tài đứng 1','Quan tài đứng 2','Slash khởi tạo')[index]
         else:label=next((k for k,v in OPERATIONS.items() if v==op['op']),op['op'])
         return (index+1 if native else timeline_time(row['tick']),label,
-            '—' if not native and op['op']!='emit_source' else self.inherited_power_label() if hit.get('power') is None else hit['power'])
+            '—' if not native and op['op']!='emit_source' else self.inherited_power_label(index) if hit.get('power') is None else hit['power'])
 
-    def inherited_power_label(self):
+    def inherited_power_label(self,index=None):
         value=self.app.power_var.get().strip()
+        if self.draft.mode=='native' and type(index) is int and self.app.romdata is not None:
+            context=(id(self.app.romdata),self.card_id,self.draft.native_donor,value,
+                json.dumps(self.app.project['cards'].get(str(self.card_id),{}),sort_keys=True),
+                json.dumps(self.draft.hits()[0],sort_keys=True) if DONORS[self.draft.native_donor][0]=='rolling_nuts' else None)
+            if getattr(self,'_power_label_context',None)!=context:
+                self._power_label_context=context;self._power_label_rows={}
+            if index not in self._power_label_rows:self._power_label_rows[index]=self.inherited_hit(index)
+            inherited=self._power_label_rows[index]
+            if inherited.get('conditional_source_power'):return inherited['conditional_source_power']
+            if inherited.get('power_input_kind') in ('native_fixed_source','parent_source'):return f'Giá trị nguồn {inherited["power"]}'
         return f'Cơ sở {value} · native' if self.draft.mode=='native' and value else 'Theo mẫu nguồn'
 
     def commit(self):
@@ -455,21 +499,33 @@ class EffectEditor(EmbeddedEditor):
 
     def refresh(self,index=0):
         self.busy=True;self.selected=None;self.active_rows=();self.checked.clear();self.tree.delete(*self.tree.get_children());native=self.draft.mode=='native'
+        self.native_row_plan=None
+        if native and self.app.romdata is not None:
+            from card_details import native_row_usage
+            entry={**self.app.project['cards'].get(str(self.card_id),{}),'effect_donor':self.draft.native_donor}
+            self.native_row_plan=native_row_usage(self.app.romdata,self.card_id,entry,self.library)
+        self.tree.tag_configure('native_unused',foreground='#777777')
         self.current_native.set('')
         if native and self.app.romdata is not None:
             self.current_native.set(f'Mẫu đang dùng: {card_label(self.draft.native_donor)} · damage cơ sở: {self.app.power_var.get()}.\n'
                 'Các ô dưới hiện giá trị đã chỉnh hoặc giá trị theo game đã phân tích. Giá trị chưa xác định được ghi rõ; không tự coi là 0.')
         self.native_bar.pack_forget();self.action_bar.pack_forget();(self.native_bar if native else self.action_bar).pack(side='left')
+        self.upgrade_backend.pack_forget()
+        if self.can_upgrade_backend():self.upgrade_backend.pack(side='left',padx=8)
         self.move_up.configure(state='disabled' if native else 'normal');self.move_down.configure(state='disabled' if native else 'normal')
         self.op_bar.pack_forget();self.param_frame.pack_forget();self.hit.pack_forget()
+        self.row_buttons.pack_forget()
+        if not native:self.row_buttons.pack(fill='x',pady=6)
         self.tree.configure(displaycolumns=('kind','power') if native else ('tick','kind','power'))
         self.tree.heading('#0',text='Hàng' if native else 'Thứ tự');self.tree.heading('kind',text='Phần đòn đánh' if native else 'Thao tác')
         if native:
-            self.hit.pack(fill='x');self.add.configure(state='disabled');self.remove.configure(state='disabled')
+            self.hit.pack(fill='both',expand=True);self.add.configure(state='disabled');self.remove.configure(state='disabled')
             name=english_name(self.draft.native_donor)
-            self.note.set(f'{name} · ID{self.draft.native_donor}\nHàng là nguồn / pha / vai trò native, không phải số hit chắc chắn trúng.'+('\nBig Grenade dùng hàng 3–5 trong nhánh đã kiểm chứng.' if self.draft.native_donor==275 else ''))
+            self.note.set(f'{name} · ID{self.draft.native_donor}\nHàng là nguồn / pha / vai trò native, không phải số hit chắc chắn trúng.')
             if DONORS[self.draft.native_donor][0]=='thunder':
                 self.note.set(self.note.get()+'\nChỉ phát từ ô lỗ phù hợp. Ô không có lỗ được bỏ qua, các hàng sau vẫn giữ nguyên số. Khoảng cách tính từ vị trí dùng card; cột 1–3 cố định trên bàn. Mỗi nguồn giữ một bộ hiệu ứng. Native giới hạn 9 nguồn cùng phe đang tồn tại, nên dùng lặp có thể phát ít hơn 9 nguồn.')
+            if DONORS[self.draft.native_donor][0]=='anger_fire':
+                self.note.set(self.note.get()+'\nAnger Fire thường phát một đòn. Đỡ đòn thành công bằng khiên Y khi có Anger Fire trong các card đã chọn sẽ cho ba đòn. Mỗi hàng chỉnh riêng một đòn; vị trí và điều kiện phát vẫn theo game.')
             if DONORS[self.draft.native_donor][0]=='rolling_nuts':
                 self.note.set(self.note.get()+'\nHàng 0: nguồn lăn. Hàng 1: nguồn nổ khi nhấn Up đúng lúc; giữ Up không tương đương. Để trống hàng nổ kế thừa profile hiện tại của nguồn lăn. Đổi panel vẫn theo xử lý native.')
             if DONORS[self.draft.native_donor][0]=='kogarashi':
@@ -485,7 +541,9 @@ class EffectEditor(EmbeddedEditor):
             if DONORS[self.draft.native_donor][0]=='death_scythe':
                 self.note.set('Death Scythe: chọn phần đòn để chỉnh riêng.\nTrúng lúc còn hẹp thì đòn kết thúc, kể cả sát thương 0. Nếu chưa trúng, vùng đòn mở rộng và đi qua ba pha còn lại.\nMỗi hàng là một pha, không bảo đảm một lần trúng. Để trống dùng lại giá trị gốc của card; không giữ chỉnh sửa ở pha trước. Đường đi và cách mở rộng vẫn theo game.')
         else:
-            self.op_bar.pack(fill='x',pady=(0,7));self.param_frame.pack(fill='x',pady=(0,7));self.hit.pack(fill='x');self.add.configure(state='normal');self.remove.configure(state='normal');self.note.set('Danh sách chạy từ trên xuống theo thời điểm. Cùng thời điểm: chạy theo số thứ tự; ↑/↓ chỉ đổi các bước cùng lúc. Muốn chạy sớm/muộn hơn, sửa nhịp bắt đầu.\n0 = bắt đầu timeline. Thường khoảng 30 nhịp/giây khi game chạy bình thường; số giây chỉ là ước tính, có thể kéo dài khi game tạm dừng/xử lý hiệu ứng.\nKết thúc timeline không tự xóa đòn hay trạng thái đã tạo. Chúng có thời hạn riêng. Thứ tự tạo đòn không bảo đảm thứ tự trúng.')
+            self.op_bar.pack(fill='x',pady=(0,7));self.param_frame.pack(fill='x',pady=(0,7));self.hit.pack(fill='both',expand=True);self.add.configure(state='normal');self.remove.configure(state='normal');self.note.set('Danh sách chạy từ trên xuống theo thời điểm. Cùng thời điểm: chạy theo số thứ tự; ↑/↓ chỉ đổi các bước cùng lúc. Muốn chạy sớm/muộn hơn, sửa nhịp bắt đầu.\n0 = bắt đầu timeline. Thường khoảng 30 nhịp/giây khi game chạy bình thường; số giây chỉ là ước tính, có thể kéo dài khi game tạm dừng/xử lý hiệu ứng.\nKết thúc timeline không tự xóa đòn hay trạng thái đã tạo. Chúng có thời hạn riêng. Thứ tự tạo đòn không bảo đảm thứ tự trúng.')
+        if native and DONORS[self.draft.native_donor][0]=='bomblyzer':
+            self.note.set(self.note.get()+'\nSáu hàng theo nhóm object và lượt phát nổ của game; hàng không có object sẽ không tạo đòn. Nhiều vụ nổ có thể cộng damage cùng lúc, nhưng trạng thái vẫn theo ưu tiên của game. Ô tự tạo lấy tâm mỗi vụ nổ làm mốc.')
         if native and DONORS[self.draft.native_donor][0]=='ice_spinning':
             self.note.set(self.note.get()+'\nIce Spinning: hàng 1–12 ứng với bộ đếm di chuyển còn 12→1. Đây không phải số lần đã trúng. Game có thể bỏ qua hàng khi đổi đường đi; mỗi hàng kế thừa riêng giá trị gốc.')
         if native and DONORS[self.draft.native_donor][0]=='mummy_hand':
@@ -511,7 +569,7 @@ class EffectEditor(EmbeddedEditor):
         if native and DONORS[self.draft.native_donor][0] in ('spade_magnet','diamond_ice'):
             self.note.set(self.note.get()+'\nSpade có 2 lượt nguồn đòn, Diamond có 3. Game chọn hàng theo động tác hoặc bộ đếm native; đòn tạo thất bại không làm đổi số hàng sau. Để trống giữ tính toán riêng của game, kể cả thay đổi damage theo ngữ cảnh. Một nguồn có thể chạm nhiều lần theo game. Bản custom đã chạy trên ID 151/154; các cấp khác trong nhóm đã đối chiếu tham số, chưa chạy riêng từng ID.')
         if native and DONORS[self.draft.native_donor][0] in ('ox_fire','cygnus_wing'):
-            self.note.set(self.note.get()+'\nOx / Cygnus: bảng gồm 15 ô nguồn (3 cột × 5 hàng), không có nghĩa card đánh 15 lần. Game chọn các ô thực sự phát đòn; ô không dùng không tạo thêm đòn. Hiệu ứng gắn với ô nguồn, không theo thứ tự tạo hay trúng. Để trống giữ tính toán của game. Đã chạy bản custom trên ID 172/175; các cấp khác mới đối chiếu tham số và biên dịch, chưa chạy riêng từng ID.')
+            self.note.set(self.note.get()+'\nOx / Cygnus: 15 hàng ứng với 15 ô nguồn (3 cột × 5 hàng), không phải 15 lần trúng. Hiệu ứng gắn với ô game thực sự dùng để phát đòn, không theo thứ tự tạo hay trúng. Hướng phát và co sân có thể đổi các ô được dùng; Cygnus có thể đi qua các ô giữa khi sân bị co. Để trống giữ giá trị riêng của nguồn đòn; chỉnh một hàng không ép game phát thêm đòn tại ô đó.')
         if native and DONORS[self.draft.native_donor][0] in ('burai','cancer_bubble'):
             self.note.set(self.note.get()+'\nBurai: 4 hàng theo bộ đếm đòn của game, không theo số lần trúng hay địa chỉ object. Cancer Bubble: 1 nguồn đòn; để trống giữ Bubble và phép tính damage native. Nếu cùng yêu cầu Bubble và tê liệt, game có thể ưu tiên Bubble. Bản custom đã chạy với ID native 184/339; các cấp khác mới đối chiếu tham số và biên dịch, chưa chạy riêng từng ID.')
         if native and DONORS[self.draft.native_donor][0] in ('b_ice_hammer','strong_swing','brachio_wave'):
@@ -548,13 +606,13 @@ class EffectEditor(EmbeddedEditor):
         if native and DONORS[self.draft.native_donor][0]=='thousand_kick':
             self.note.set('Thousand Kick: một hàng cho cú mở đầu và 23 hàng cho nhịp đá của pha chính. Hàng được chọn theo pha và đồng hồ của game, không đếm số lần trúng hay số lần tạo đòn thành công.\nĐể trống giữ giá trị native riêng của nguồn đó. Cú bị trượt hoặc bị bỏ qua không làm dồn hiệu ứng sang cú sau. Nguồn va chạm cùng nhịp vẫn theo thứ tự và ưu tiên trạng thái của game. Vị trí đánh, chuyển động và điều kiện kết thúc vẫn theo game; 24 hàng không bảo đảm 24 lần trúng.')
         if native and DONORS[self.draft.native_donor][0]=='queen_virgo':
-            self.note.set('Queen Virgo: mỗi hàng chỉnh một nguồn sóng theo số thứ tự game đã gán, không đếm số lần trúng. Thường phát bốn sóng; hai hàng cuối chỉ dùng khi điều kiện native tạo thêm sóng. Nhánh sáu sóng chưa có kiểm chứng chạy thực tế.\nĐể trống giữ giá trị của từng nguồn. Hướng đi, thời điểm và điều kiện tạo sóng vẫn theo game; không bảo đảm mọi sóng đều trúng.')
+            self.note.set('Queen Virgo: mỗi hàng chỉnh một nguồn sóng, không đếm số lần trúng. Thường có bốn sóng; khi bộ quét Custom nhận diện cả Queen Virgo và Corvus Raven, game tạo sáu sóng và dùng thêm hai hàng cuối.\nĐể trống giữ giá trị từng nguồn. Hướng đi, thời điểm và điều kiện tạo sóng vẫn theo game; không bảo đảm mọi sóng đều trúng.')
         if native and DONORS[self.draft.native_donor][0]=='vulcan_seed':
             self.note.set('Vulcan Seed: ba đợt, mỗi đợt có ba viên theo ba nhánh cột. Các viên cùng nhánh là 1/4/7, 2/5/8 và 3/6/9. Mỗi hàng chỉnh riêng một viên theo thứ tự game tạo đạn.\nĐạn trượt hoặc bị bỏ qua không làm dồn hàng. Để trống giữ giá trị native. Tạo nhấp nháy, xuyên nhấp nháy và gây khựng là các lựa chọn độc lập; bảo vệ và trạng thái hiện có của mục tiêu vẫn do game xét.')
         if native and DONORS[self.draft.native_donor][0]=='club_strong':
             self.note.set('Club Strong: bốn nhóm vai trò có thể xuất hiện, mỗi nhóm có tám pha va chạm. Game thường tạo tối đa ba lốc: một lốc ưu tiên mục tiêu nếu phù hợp, rồi các lốc ở vị trí game chọn. Khi không có mục tiêu ưu tiên, nhóm vị trí chọn 3 có thể được dùng.\nChỉ nhóm thực sự được tạo mới nhận cấu hình. Pha theo bộ đếm va chạm của từng lốc; đòn trượt hoặc bị bỏ qua không làm dồn hàng. Để trống giữ giá trị native, gồm yêu cầu Lú lẫn 60. Vị trí, hướng và cách chọn mục tiêu vẫn theo game; 32 hàng không đồng nghĩa 32 lần trúng.')
         if native and DONORS[self.draft.native_donor][0]=='corvus_raven':
-            self.note.set('Jack Corvus: mỗi hàng ứng với ô phát quạ do game chọn lúc tạo đòn. Chỉ ô thực sự được chọn mới dùng hàng tương ứng; không ép tạo 15 quạ và không dồn hàng khi đòn trượt.\nGame đặt Lực hút 30 cho quạ sau bước tạo nguồn. Để trống giữ giá trị đó; nhập giá trị riêng sẽ được áp sau bước khởi tạo. Vị trí phát, hướng bay và các xử lý khác vẫn theo game.')
+            self.note.set('Corvus Raven: mỗi hàng ứng với ô phát quạ do game chọn lúc tạo đòn. Khi bộ quét Custom nhận diện cả Corvus Raven và Queen Virgo, game lặp hai lượt; cùng ô phát dùng lại cùng hàng, không phải một hàng mới cho mỗi lần trúng.\nGame đặt Lực hút 30 sau bước tạo nguồn. Để trống giữ giá trị đó; nhập giá trị riêng áp dụng sau khởi tạo. Chỉ ô thực sự được chọn mới dùng hàng tương ứng; vị trí và hướng bay vẫn theo game.')
         if native and DONORS[self.draft.native_donor][0]=='sirius':
             self.note.set('Sirius: tám hàng theo tám chặng di chuyển của cùng một nguồn đòn. Game chọn chặng bằng tiến trình chuyển động; số lần trúng không đổi thứ tự hàng. Để trống giữ giá trị native của chặng đó; chỉnh sửa ở chặng trước không truyền sang hàng để trống.\nVị trí, tốc độ, thay đổi ô sân và điều kiện trúng vẫn theo game. Tám chặng không bảo đảm tám lần trúng.')
         if native and DONORS[self.draft.native_donor][0]=='yeti_blizzard':
@@ -578,7 +636,10 @@ class EffectEditor(EmbeddedEditor):
         if native and DONORS[self.draft.native_donor][0] in ('gemini_thunder','rogue_break'):
             self.note.set('Hai hàng chỉnh riêng hai nhánh đánh của card. Game chọn nhánh theo vị trí mục tiêu; một mục tiêu không nhất thiết trúng cả hai. Đòn trượt hoặc không tạo được nguồn không làm chuyển hiệu ứng sang nhánh kia.\nGiá trị để trống giữ hiệu ứng của chính nhánh đó. Gemini Thunder có tê liệt gốc 75; hai nhánh Rogue Break có cờ Break khác nhau. Chỉ xem không ghi đè.')
         for i,row in enumerate(self.entries()):
-            self.tree.insert('','end',iid=str(i),values=self.row_values(i))
+            unused=self.native_row_plan and i in self.native_row_plan['unused_rows']
+            self.tree.insert('','end',iid=str(i),values=self.row_values(i),tags=('native_unused',) if unused else ())
+        if self.native_row_plan:
+            self.note.set(self.note.get()+'\nCác dòng xám không được card gốc này sử dụng. Sửa tất cả chỉ chọn các dòng có tác dụng; dữ liệu cũ vẫn được giữ.')
         self.order_tree()
         self.show_checks()
         self.busy=False
@@ -588,6 +649,9 @@ class EffectEditor(EmbeddedEditor):
         if self.busy or not self.tree.selection():return
         index=int(self.tree.selection()[0])
         eligible=set(self.hit_indices());group=tuple(sorted((self.checked or set(map(int,self.tree.selection())))&eligible))
+        if self.draft.mode=='native' and index not in eligible:
+            index=group[0] if group else min(eligible);self.tree.selection_set(str(index))
+            if not group:group=(index,)
         if group and index not in group:index=group[0]
         if index==self.selected and group==self.active_rows:return
         try:self.commit()
@@ -599,13 +663,10 @@ class EffectEditor(EmbeddedEditor):
         self.update_move_buttons()
         if len(group)>1:
             if self.draft.mode=='action':
-                self.op_bar.pack_forget();self.param_frame.pack_forget();self.hit.pack(fill='x')
+                self.op_bar.pack_forget();self.param_frame.pack_forget();self.hit.pack(fill='both',expand=True)
             self.hit.load_many([self.draft.hits()[i] if self.draft.mode=='native' else self.draft.rows[i]['operation']['hit'] for i in group],[self.inherited_hit(i) for i in group]);return
         if self.draft.mode=='native':
-            from card_details import native_hit_values
-            entry={**self.app.project.get('cards',{}).get(str(self.card_id),{}),
-                'effect_donor':self.draft.native_donor,'damage':int(self.app.power_var.get())}
-            inherited=native_hit_values(self.app.romdata,self.card_id,entry,self.library,source_row=index) if self.app.romdata else None
+            inherited=self.inherited_hit(index) if self.app.romdata else None
             self.hit.load(self.draft.hits()[index],inherited)
             self.tree.item(str(index),values=self.row_values(index));return
         row=self.draft.rows[index];op=row['operation'];self.tick.set(str(row['tick']));self.kind.set(next((k for k,v in OPERATIONS.items() if v==op['op']),op['op']))
@@ -615,10 +676,15 @@ class EffectEditor(EmbeddedEditor):
         if self.draft.mode!='native' or self.app.romdata is None:return {}
         from card_details import native_hit_values
         entry={**self.app.project['cards'].get(str(self.card_id),{}),'effect_donor':self.draft.native_donor,'damage':int(self.app.power_var.get())}
+        entry['advanced']=dict(status=SOURCE_STATUS,family=DONORS[self.draft.native_donor][0],
+            multi_hit=dict(hits=self.draft.hits()))
         return native_hit_values(self.app.romdata,self.card_id,entry,self.library,source_row=index)
 
     def hit_indices(self):
-        return range(len(self.entries())) if self.draft.mode=='native' else [i for i,r in enumerate(self.draft.rows) if r['operation']['op']=='emit_source']
+        if self.draft.mode=='native':
+            usage=getattr(self,'native_row_plan',None)
+            return usage['active_rows'] if usage else range(len(self.entries()))
+        return [i for i,r in enumerate(self.draft.rows) if r['operation']['op']=='emit_source']
 
     def show_checks(self):
         eligible=set(self.hit_indices())
@@ -657,7 +723,7 @@ class EffectEditor(EmbeddedEditor):
             self.params[key].set(str(op[key]) if key in op else '')
             ttk.Label(self.param_frame,text=label).grid(row=i,column=0,sticky='w',pady=3);ttk.Entry(self.param_frame,textvariable=self.params[key],width=10).grid(row=i,column=1,sticky='w',padx=8)
         self.hit.pack_forget()
-        if op['op']=='emit_source':self.hit.pack(fill='x');self.hit.load(op['hit'])
+        if op['op']=='emit_source':self.hit.pack(fill='both',expand=True);self.hit.load(op['hit'])
         if op['op']=='conditional_drain':
             ttk.Label(self.param_frame,text='Chọn mục tiêu còn sống có HP ≤ ngưỡng khi bắt đầu. 0 không chọn mục tiêu.\nSau thời gian chuẩn bị native, hút HP theo từng lần cập nhật object; hiệu ứng tiếp tục sau khi action kết thúc.\nĐiều kiện bảo vệ native vẫn áp dụng. Thao tác này không dùng các ô damage / trạng thái của nguồn va chạm.',wraplength=560).grid(row=len(names),column=0,columnspan=2,sticky='w',pady=(8,0))
 
@@ -699,12 +765,24 @@ class EffectEditor(EmbeddedEditor):
             if self.draft.rows[index]['tick']!=self.draft.rows[other]['tick']:return
             self.draft.rows[index],self.draft.rows[other]=self.draft.rows[other],self.draft.rows[index];self.refresh(other)
 
-    def apply(self):
+    def can_upgrade_backend(self):
+        from native_type95_source import DEFINITIONS
+        old=self.loaded_advanced
+        try:self.library.component('object.source.scene_player_identity')
+        except KeyError:return False
+        return (self.draft.mode=='native' and DONORS[self.draft.native_donor][0] in DEFINITIONS
+            and old.get('status')==SOURCE_STATUS and old.get('source_identity')=='captured_factory'
+            and old.get('family')==DONORS[self.draft.native_donor][0] and 'owner_scope' not in old)
+
+    def apply(self,*,upgrade_backend=False):
         try:
             self.commit()
+            if upgrade_backend and not self.can_upgrade_backend():raise ValueError('This summon backend does not need an update.')
             if self.app.romdata is None:raise ValueError('Mở ROM BA trong cửa sổ chính trước khi áp dụng vào card. Bản nháp ở đây vẫn được giữ.')
-            if self.app.romdata[12:16]!=b'CRBJ':raise ValueError('Backend hiệu ứng này hiện chỉ hỗ trợ Black Ace.')
+            from editor_core import verify_rom
+            if ('RJ' if verify_rom(self.app.romdata)=='CRRJ' else 'BA')!=self.draft.variant:raise ValueError('Select the card again after changing ROM variants.')
             if int(self.app.id_var.get())!=self.card_id:raise ValueError('Card ID trong cửa sổ chính đã đổi. Mở lại trình soạn cho card đó.')
+            if not upgrade_backend and (self.draft.mode=='native' or self.loaded_advanced) and not self.is_dirty():return True
             self.draft.finish_tick=int(self.finish.get());self.draft.template=int(self.template.get()) if self.template.get().strip() else None
             candidate=deepcopy(self.app.project)
             if candidate.get('native_composite') is not None or candidate.get('action_plan') is not None:
@@ -718,6 +796,7 @@ class EffectEditor(EmbeddedEditor):
                 self.app.project=old_project;self.app.advanced.delete('1.0','end');self.app.advanced.insert('1.0',old_text);self.app.donor_var.set(old_donor);return
             self.app.sync_native_controls();self.app.sync_pipeline_controls();self.app.tabs.select(self)
             self.saved_state=self.draft_state()
+            self.loaded_advanced=deepcopy(entry['advanced']);self.upgrade_backend.pack_forget()
             self.app.info(f'Đã lưu hiệu ứng ID{self.card_id} vào project trong bộ nhớ. Có thể tiếp tục sửa hoặc chọn card khác.');return True
         except (ValueError,KeyError) as e:self.error(e)
 

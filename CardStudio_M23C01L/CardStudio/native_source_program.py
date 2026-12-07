@@ -63,6 +63,12 @@ for name,d in TYPE95_SOURCES.items():
     if d.get('primary_tail',{}).get('row_actor_cell'):FAMILIES[name]['native_factory_cell_rows']=True
 FAMILIES.update({name:dict(hook=0x2156fc4,vtable=0x217f900,captured_only=True,typed_profile_parent_source=True,
     library_gate='missile_source_backend') for name in MISSILE_SOURCES})
+from native_trap_origin import context_guards as origin_guards,validate_bank as origin_bank,regions as origin_regions
+from native_bomblyzer import source_guards as bomblyzer_guards
+FAMILIES['bomblyzer']=dict(hook=0x214dff0,vtable=0x217e09c,captured_only=True,native_typed_role_rows=True,bomblyzer_rows=True,library_gate='bomblyzer_source_backend')
+from native_trap_source import DONORS as TRAP_DONORS,context_guards as trap_guards,validate_banks as trap_bank_guards
+FAMILIES.update({name:dict(hook=0x214dff0,vtable=0x217e09c,captured_only=True,
+    trap_counter_rows=True,library_gate='trap_counter_source_backend') for name in ('trap_counter','anti_sword_counter')})
 FAMILIES['elemental_grenade']=dict(FAMILIES['mini_grenade'],captured_only=True,
     renderer_family='mini_grenade',renderer_phase_rows=[5],library_gate='grenade_variant_source_backend')
 FAMILIES['bobo_bomb']=dict(FAMILIES['mini_grenade'],captured_only=True,
@@ -116,6 +122,8 @@ DONORS.update({card:('inazuma_head',action,1) for card,action in HEAD_DONORS.ite
 DONORS.update({card:('mu_technology',action,3) for card,action in MU_DONORS.items()})
 DONORS.update(TYPE95_DONORS)
 DONORS.update(MISSILE_DONORS)
+DONORS[120]=('bomblyzer',37,6)
+DONORS.update(TRAP_DONORS)
 CAPTURED_VARIANT_GROUPS={4:'plasma_source_variant_backend',273:'plasma_source_variant_backend',
     **{d:'cannon_parameter_variant_backend' for d in [272,87,88,89,301,28,243,244,245]},
     **{d:'slash_parameter_variant_backend' for d in [22,23,24,25,48,49,50,96,97,98,304,239,240,241,242,323,279]}}
@@ -132,13 +140,14 @@ CACHE_I_BYTES=bytes.fromhex('001081e01f00c0e3350f07ee200080e2010050e1fbffffba1ef
 def row_policy(family):
     if family not in FAMILIES:raise ValueError('Source family is not mapped')
     feature=FAMILIES[family]
-    return 'native_source_phase' if feature.get('phase_rows') else 'native_source_role' if feature.get('factory_role_rows') or feature.get('conditional_child_rows') or feature.get('native_factory_index_rows') or feature.get('native_pattern_slot_rows') or feature.get('native_factory_cell_rows') or feature.get('propagated_cell_rows') or feature.get('typed_profile_parent_source') or feature.get('native_typed_role_rows') else 'native_source_ordinal'
+    return 'native_source_phase' if feature.get('phase_rows') else 'native_source_role' if feature.get('factory_role_rows') or feature.get('conditional_child_rows') or feature.get('native_factory_index_rows') or feature.get('native_pattern_slot_rows') or feature.get('native_factory_cell_rows') or feature.get('propagated_cell_rows') or feature.get('typed_profile_parent_source') or feature.get('native_typed_role_rows') or feature.get('trap_counter_rows') else 'native_source_ordinal'
 
 
 def deferred_hooks_required(programs):
     from native_shared_terrain_source import required
     if required(programs):return True
     if any(p['family']=='panel_storm' for p in programs):return True
+    if any(FAMILIES[p['family']].get('trap_counter_rows') or FAMILIES[p['family']].get('bomblyzer_rows') for p in programs):return True
     return any(any(FAMILIES[p['family']].get(k) for k in ('constructor_ordinal','controller_phase_emissions','controller_index_emissions','motion_source_rows','cast_counter_rows','conditional_child_rows','native_epoch_rows','motion_state_rows','motion_counter_rows','native_factory_index_rows','native_factory_cell_rows','propagated_cell_rows','shot_counter_rows','typed_mixed_parent_rows','typed_parent_slash_source','type95_profile_lineage','typed_profile_parent_source','count_bomb_lineage','native_overlay_leaf','piranha_lineage')) for p in programs)
 
 
@@ -155,6 +164,24 @@ def slash_parameter_context_guards():
         (0x0214df20,bytes.fromhex('10b50a78041c28300270201c0a8954300280'))]]
 
 
+def current_values(data,card_id,entry):
+    """Recover validated source settings from an edited ROM without sidecars."""
+    if entry.get('advanced') is not None:return None
+    from native_module import inspect_module
+    try:module=inspect_module(data)
+    except (AssertionError,KeyError,TypeError) as exc:raise ValueError('Stored source module could not be verified') from exc
+    if not module:return None
+    programs=module.get('programme_groups',{}).get('source',[]) if module.get('mode')=='m23_native_module_bundle' else module.get('programs',[]) if module.get('mode')==MODE else []
+    program=next((p for p in programs if p['card_id']==card_id),None)
+    if program is None or entry.get('effect_donor',program['donor_id'])!=program['donor_id']:return None
+    advanced=dict(status=STATUS,family=program['family'],multi_hit=dict(hit_policy=row_policy(program['family']),hits=deepcopy(program['hits'])))
+    for key in ('source_identity','owner_scope'):
+        if key in program:advanced[key]=program[key]
+    result=dict(effect_donor=program['donor_id'],advanced=advanced)
+    project_spec(dict(cards={str(card_id):result}))
+    return result
+
+
 def project_spec(project):
     programs = []
     for key, entry in project.get('cards', {}).items():
@@ -165,8 +192,8 @@ def project_spec(project):
         if card not in {*range(1, 398), 399}:
             raise ValueError('Source program supports native IDs1..397 and custom399 only')
         fields={'status','family','multi_hit'}
-        if set(advanced) not in (fields,fields|{'source_identity'}):
-            raise ValueError('Source program requires status/family/multi_hit and optional source_identity')
+        if not fields<=set(advanced) or set(advanced)-fields-{'source_identity','owner_scope'}:
+            raise ValueError('Source program requires status/family/multi_hit and optional source_identity/owner_scope')
         if 'source_identity' in advanced and advanced['source_identity']!='captured_factory':
             raise ValueError('Source identity supports captured_factory only; omit for legacy adjacency')
         donor = entry.get('effect_donor', card)
@@ -209,6 +236,9 @@ def project_spec(project):
         record=dict(card_id=card, donor_id=donor, family=family,
             action_type=action, source_rows=count, hits=deepcopy(hits))
         if 'source_identity' in advanced:record['source_identity']=advanced['source_identity']
+        if 'owner_scope' in advanced:record['owner_scope']=advanced['owner_scope']
+        from native_scene_source import validate_scope
+        validate_scope(record)
         programs.append(record)
     if len(programs) > 16:
         raise ValueError('Source allocation currently supports at most16 card programs')
@@ -437,12 +467,15 @@ source_restore_table:
 
 
 def build_source_module(baseline, prepared, programs, reserve=DEFAULT_RESERVE):
+    if baseline[12:16]==b'CRRJ':
+        from native_rj_module import build_module
+        return build_module(baseline,prepared,programs,style='source',reserve=reserve)
     if hashlib.sha256(baseline).hexdigest() != M13_BA:
         raise ValueError('Source module requires exact BA M13; RJ code is unmapped')
     if not programs or type(reserve) is not int or reserve % 0x1000 or not 0x1000 <= reserve <= 0x10000:
         raise ValueError('Nonempty validated source programs and4K..64K reservation required')
     fields={'card_id','donor_id','family','action_type','source_rows','hits'}
-    if not isinstance(programs,list) or any(not isinstance(p,dict) or set(p) not in (fields,fields|{'source_identity'}) for p in programs):
+    if not isinstance(programs,list) or any(not isinstance(p,dict) or not fields<=set(p) or set(p)-fields-{'source_identity','owner_scope'} for p in programs):
         raise ValueError('Source programs must be validated typed records')
     cards={}
     for program in programs:
@@ -451,10 +484,12 @@ def build_source_module(baseline, prepared, programs, reserve=DEFAULT_RESERVE):
         cards[str(program['card_id'])]=dict(effect_donor=program['donor_id'],advanced=dict(status=STATUS,
             family=program['family'],multi_hit=dict(hit_policy=row_policy(program['family']),hits=program['hits'])))
         if 'source_identity' in program:cards[str(program['card_id'])]['advanced']['source_identity']=program['source_identity']
+        if 'owner_scope' in program:cards[str(program['card_id'])]['advanced']['owner_scope']=program['owner_scope']
     checked=project_spec(dict(cards=cards))
     if checked!=sorted(programs,key=lambda p:p['card_id']):
         raise ValueError('Source program action/row metadata does not match mapped native variant')
     programs=checked
+    trap_bank_guards(baseline,programs);trap_bank_guards(prepared,programs)
     origin = ARENA_HI-reserve
     base, _, offset = overlay8(prepared)
     pos = lambda address: offset+address-base
@@ -481,6 +516,8 @@ def build_source_module(baseline, prepared, programs, reserve=DEFAULT_RESERVE):
         from native_shared_terrain_source import render_programs
         source,hooks=captured_source(render_programs(programs))
     else:source=module_source(programs)
+    from native_scene_source import render as scene_source
+    source=scene_source(source,programs)
     if any(h.get('elements') is not None for p in programs for h in p['hits']):
         from hit_elements import patch_source_assembly
         source=patch_source_assembly(source)
@@ -497,6 +534,10 @@ def build_source_module(baseline, prepared, programs, reserve=DEFAULT_RESERVE):
         if prepared[pos(hook['address']):pos(hook['address'])+4] != hook_bytes(hook,hook['original']):
             raise ValueError('Native source setup hook signature changed')
     context_guards=direct_source_guards(programs)
+    context_guards.extend(trap_guards(programs)+bomblyzer_guards(programs)+origin_guards(programs))
+    from native_scene_source import context_guards as scene_guards
+    context_guards.extend(scene_guards(programs))
+    origin_bank(baseline,programs);origin_bank(prepared,programs)
     if terrain_config:
         from native_terrain_source import context_guards as terrain_guards
         context_guards.extend(terrain_guards())
@@ -620,6 +661,7 @@ def build_source_module(baseline, prepared, programs, reserve=DEFAULT_RESERVE):
         if 'shared_terrain_rows' in symbols:
             embedded['mutable_regions'].append(dict(symbol='shared_terrain_rows',offset=symbols['shared_terrain_rows']-origin,
                 bytes=512,kind='native_terrain_source_row_and_painted_cells'))
+        embedded['mutable_regions'].extend(origin_regions(symbols,origin,programs))
     final, file_id = append_reserved_image(prepared, staged, payload, embedded, symbols, module_id, origin)
     return final, dict(status='EXPERIMENTAL_ALLOCATED_NATIVE_SOURCE_PROGRAMS', mode=MODE,
         native_gameplay_accepted=False, module_id=module_id, file_id=file_id, ram_address=hex(origin),
@@ -662,6 +704,7 @@ def inspect_source_module(raw, fs, meta):
             begin=symbols['shared_terrain_rows']-origin;end=symbols['shared_terrain_rows_end']-origin
             assert end-begin==512 and payload[begin:end]==bytes(512)
             expected.append(dict(symbol='shared_terrain_rows',offset=begin,bytes=512,kind='native_terrain_source_row_and_painted_cells'))
+        expected.extend(origin_regions(symbols,origin,source_programs))
         assert meta['mutable_regions']==expected
         assert all(p.get('source_identity')=='captured_factory' for p in source_programs)
     arm9, _, base, _ = struct.unpack_from('<4I', raw, 0x20)
@@ -681,6 +724,9 @@ def inspect_source_module(raw, fs, meta):
     guards.extend(mu_guards(source_programs))
     guards.extend(type95_guards(source_programs))
     guards.extend(missile_guards(source_programs))
+    guards.extend(trap_guards(source_programs)+bomblyzer_guards(source_programs)+origin_guards(source_programs));trap_bank_guards(raw,source_programs);origin_bank(raw,source_programs)
+    from native_scene_source import context_guards as scene_guards
+    guards.extend(scene_guards(source_programs))
     from native_shared_terrain_source import required as shared_terrain_required
     if shared_terrain_required(source_programs):
         from native_shared_terrain_source import context_guards as shared_terrain_guards

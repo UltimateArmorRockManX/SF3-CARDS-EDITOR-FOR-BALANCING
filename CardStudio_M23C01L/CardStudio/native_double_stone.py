@@ -23,7 +23,11 @@ def hooks(programs):
 
 def native_values(data,donor):
     from editor_core import verify_rom
-    if verify_rom(data)!='CRBJ' or donor!=119:raise ValueError('Double Stone is mapped for BA119 only')
+    if donor!=119:raise ValueError('Double Stone requires native donor119')
+    if verify_rom(data)=='CRRJ':
+        from native_rj_module import require_engine
+        require_engine(data);return dict(op='double_stone',hp=[300,300])
+    if verify_rom(data)!='CRBJ':raise ValueError('Double Stone is not mapped for this ROM')
     try:validate_abi(data)
     except ValueError:
         # A validated existing module may own these same native hook words.
