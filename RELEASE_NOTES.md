@@ -5,6 +5,10 @@ support for the Japanese Rev.01 Black Ace and Red Joker ROMs.
 
 ## Editor
 
+- Keep edits across multiple cards, then save the project once. Revert one card
+  or all edits to the last saved/opened checkpoint; the active form is included
+  when saving or exporting. Unsaved edits are checked before closing or opening
+  another project/ROM.
 - Grouped hit settings into Damage, Flags, Status, Guards, Panels, and Details.
   The apply controls stay visible while the settings scroll.
 - Reduced repeated toolbars and moved longer explanations out of the editing

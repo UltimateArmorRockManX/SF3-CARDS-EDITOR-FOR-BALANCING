@@ -55,8 +55,9 @@ class DamageEditor(ttk.Frame):
             if not selected:raise ValueError('Chọn ít nhất một card')
             disabled={r['id'] for r in self.rows if not r['enabled']}
             if disabled.intersection(map(int,selected)):raise ValueError('Các ID thử nghiệm cần bật chế độ thử nghiệm và chọn mẫu hiệu ứng trước.')
+            if not self.app.flush_current_card():return
             self.app.project=stage_damage(self.app.project,map(int,selected),int(self.damage.get()))
-            self.app.load_card();self.refresh()
+            self.app._reload_session_views()
             self.app.info(f'Đã lưu damage cho {len(selected)} card vào project. Lưu project hoặc xuất ROM để giữ kết quả.')
         except (ValueError,KeyError) as exc:self.app.error(exc)
 

@@ -312,7 +312,7 @@ class EffectEditor(EmbeddedEditor):
         self.param_frame=ttk.LabelFrame(form,text='Tham số thao tác',padding=8);self.param_frame.pack(fill='x',pady=(0,7));self.hit=HitForm(form);self.hit.pack(fill='both',expand=True)
         ttk.Label(self.hit.help_body,textvariable=self.current_native,wraplength=560,foreground='#345').grid(row=1,column=0,sticky='w',pady=8)
         ttk.Label(self.hit.help_body,textvariable=self.note,wraplength=560).grid(row=2,column=0,sticky='w',pady=8)
-        foot=ttk.Frame(self.actions,padding=(12,6));foot.pack(fill='x');ttk.Button(foot,text='Áp dụng và lưu card vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
+        foot=ttk.Frame(self.actions,padding=(12,6));foot.pack(fill='x');ttk.Button(foot,text='Áp dụng và lưu card vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=lambda:app.close_active_editor(self)).pack(side='right',padx=6)
         ttk.Label(foot,text='Changes are saved to the project.',wraplength=320).pack(side='left')
         self.hit.power.trace_add('write',self.preview_row);self.tick.trace_add('write',self.preview_row)
         self.refresh(0)

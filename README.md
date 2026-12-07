@@ -24,8 +24,8 @@ py -3 CardStudio_M23C01L/CardStudio/card_studio.py
 
 1. Choose **Open ROM**, then find a card by ID or English name.
 2. Edit its card data, use **Bulk damage**, or open **Edit effects**.
-3. Save the changes to the project. Saving a project keeps your settings; it
-   does not write to the ROM.
+3. Switch cards freely; edits stay in memory. Choose **Save project** once to
+   save all cards, including the form currently open. This does not write to the ROM.
 4. Choose **Export ROM / BPS** to build a separate ROM, patch, and audit file.
 5. Use **Folder test cards** to generate a code for trying the card in game.
 
@@ -41,6 +41,19 @@ or settings more room.
 
 Shortcuts: **Ctrl+O** opens a ROM, **Ctrl+S** saves the project, and **Ctrl+E**
 opens the effect editor.
+
+**Revert card** discards unsaved edits on the current card while keeping changes
+to other cards. **Revert all** also discards unsaved project settings. Both return
+to the last successful project save, or to the project recovered when you opened
+the ROM or project file. They do not remove edits already present at that point.
+The footer shows how many cards have unsaved changes. Edits remain in memory
+until you save; closing the app or opening another ROM/project asks whether to
+save, discard, or continue editing. Use **Tools > Save project as...** for a copy.
+
+The effect editor's **Apply to draft** button is optional. Switching cards,
+closing an editor, saving the project, or exporting a ROM also collects its
+current values. Invalid input keeps you on the current card so you can correct
+it or revert it. Exporting a ROM does not change the project's saved checkpoint.
 
 ## Interface and ROM languages
 

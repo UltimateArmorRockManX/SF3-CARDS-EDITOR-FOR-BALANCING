@@ -33,7 +33,7 @@ class RecoveryEditor(EmbeddedEditor):
         ttk.Label(outer,text='HP được hồi ngay khi hiệu ứng khởi tạo, tối đa đến HP tối đa hiện tại. “Giữ động tác” điều chỉnh bộ đếm action sau khi dùng, không phải thời gian chờ trước khi hồi HP.\nLưu mẫu sẽ thay cấu hình hiệu ứng của card này bằng một thao tác hồi HP.',wraplength=575).pack(anchor='w',pady=5)
         foot=ttk.Frame(self.actions);foot.pack(side='bottom',fill='x',pady=(12,0))
         ttk.Button(foot,text='Lưu hiệu ứng vào project',command=self.apply).pack(side='right')
-        ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
+        ttk.Button(foot,text='Đóng',command=lambda:app.close_active_editor(self)).pack(side='right',padx=6)
         self.saved_state=self.state()
 
     def state(self):return (self.template.get(),self.amount.get(),self.hold.get())

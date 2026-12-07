@@ -52,7 +52,7 @@ class SelectedModifierEditor(EmbeddedEditor):
         foot=ttk.Frame(self.actions);foot.pack(side='bottom',fill='x',pady=(14,0))
         ttk.Button(foot,text='Lưu modifier vào project',command=self.apply).pack(side='right')
         ttk.Button(foot,text='Gỡ modifier của card này',command=self.remove).pack(side='left')
-        ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
+        ttk.Button(foot,text='Đóng',command=lambda:app.close_active_editor(self)).pack(side='right',padx=6)
 
     def error(self,e):self.app.error(e)
 

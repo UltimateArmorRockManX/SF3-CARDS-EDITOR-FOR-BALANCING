@@ -196,7 +196,7 @@ class SupportEditor(EmbeddedEditor):
         ttk.Label(outer,text='Các giá trị đang xem chưa làm thay đổi ROM. Ô sân vẫn chịu điều kiện đặt, kháng và chuyển cảnh của game.',wraplength=940).pack(anchor='w')
         foot=ttk.Frame(self.actions);foot.pack(side='bottom',fill='x',pady=10)
         self.original_action_button=ttk.Button(foot,text='Use original card action',command=lambda:self.apply(original_action=True))
-        ttk.Button(foot,text='Lưu hiệu ứng hỗ trợ vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=self.destroy).pack(side='right',padx=6)
+        ttk.Button(foot,text='Lưu hiệu ứng hỗ trợ vào project',command=self.apply).pack(side='right');ttk.Button(foot,text='Đóng',command=lambda:app.close_active_editor(self)).pack(side='right',padx=6)
         self.show_mode();self.saved_state=self.state();self.saved_object_state=self.object_state()
 
     def error(self,e):self.app.error(e)

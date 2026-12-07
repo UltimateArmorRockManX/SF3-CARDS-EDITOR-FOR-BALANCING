@@ -2,6 +2,7 @@
 """SF3 CardStudio: damage, bounded native effects and inline editing forms."""
 from __future__ import annotations
 import base64, json, sys, traceback
+from copy import deepcopy
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -14,13 +15,14 @@ from interaction_gui import render_interaction_tab
 from card_names import card_label
 from card_types import CLASS_LABELS,ELEMENT_LABELS,effective_type,effective_card_attributes
 from ui_i18n import install, saved_language, set_language, LANGUAGES, report_text
+from editor_navigation import ProjectSession
 
 AUTHOR_CREDIT='UltimateArmorRockManX'
 
 def new_editor_project():
     project=empty_project();project['empty_custom_slot']=True;return project
 
-class CardStudio(tk.Tk):
+class CardStudio(ProjectSession,tk.Tk):
     def __init__(self):
         from ui_layout import enable_dpi_awareness
         enable_dpi_awareness()
@@ -54,6 +56,7 @@ class CardStudio(tk.Tk):
         self.rom_language_var=tk.StringVar(value='original')
         self.ui_language_var=tk.StringVar(value=LANGUAGES[saved_language()])
         self.library_version_var=tk.StringVar(value='Đang nạp thư viện hiệu ứng…')
+        self.edit_status_var=tk.StringVar()
         self.experimental_var=tk.BooleanVar(value=False)
         self.advanced_tools_var=tk.BooleanVar(value=False)
         self.trial_card_var=tk.StringVar(value='400')
@@ -64,6 +67,8 @@ class CardStudio(tk.Tk):
         self.trial_generated=None
         self.m22_cards=[];self.m22_motions=[];self.m22_models=[]
         self._render();self._set_fields(False)
+        self.reset_edit_session();self.update_edit_status()
+        self.protocol('WM_DELETE_WINDOW',self.request_close)
         self.status_var.set('Sẵn sàng. Mở ROM để bắt đầu.')
         self.bind('<Control-o>',lambda _:self.open_rom())
         self.bind('<Control-s>',lambda _:self.save_project())
@@ -95,6 +100,7 @@ class CardStudio(tk.Tk):
         self.tools_menu.add_command(label='Khôi phục ROM từ backup…',command=self.restore_rom)
         self.tools_menu.add_separator()
         self.tools_menu.add_command(label='Danh sách card đã sửa…',command=self.choose_card)
+        self.tools_menu.add_command(label='Save project as...',command=lambda:self.save_project(save_as=True))
         self.tools_menu.add_checkbutton(label='Cho phép ID398, 400–406 (thử nghiệm)',variable=self.experimental_var,command=self.toggle_experimental)
         self.tools_menu.add_checkbutton(label='Hiện công cụ nghiên cứu cũ',variable=self.advanced_tools_var,command=self.toggle_advanced_tools)
         self.tools_menu.add_separator()
@@ -212,8 +218,10 @@ class CardStudio(tk.Tk):
         self.footer=footer=ttk.Frame(outer);footer.pack(side='bottom',fill='x',before=self.tabs)
         self.credit_label=ttk.Label(footer,text=AUTHOR_CREDIT,foreground='#667')
         self.credit_label.pack(side='right',padx=(12,0))
-        ttk.Button(footer,text='Lưu card vào project',command=self.stage_card).pack(side='left')
-        ttk.Label(footer,textvariable=self.status_var,foreground='#356',wraplength=870).pack(side='left',padx=18)
+        ttk.Button(footer,text='Revert card',command=self.discard_current_card).pack(side='left')
+        ttk.Button(footer,text='Revert all',command=self.discard_all_changes).pack(side='left',padx=5)
+        ttk.Label(footer,textvariable=self.edit_status_var,foreground='#875000').pack(side='left',padx=8)
+        ttk.Label(footer,textvariable=self.status_var,foreground='#356',wraplength=440).pack(side='left',padx=8,fill='x',expand=True)
 
     def render_native_composite_tab(self):
         from native_composite import MODES
@@ -358,6 +366,7 @@ class CardStudio(tk.Tk):
             if self.romdata is not None and self.loaded_card_id is not None and self.loaded_card_id!=target:
                 self.load_card()
                 if self.loaded_card_id!=target:raise ValueError('Chưa nạp được card đích để mở trình soạn')
+            self.stage_form_draft()
             from effect_editor import EffectEditor
             from support_editor import SupportEditor,uses_support_editor
             from selected_modifier_editor import SelectedModifierEditor,NATIVE_PLUS_IDS
@@ -381,8 +390,9 @@ class CardStudio(tk.Tk):
             if old is not None and old.winfo_exists():
                 from support_editor import SupportEditor
                 if isinstance(old,SupportEditor) and old.card_id==target:old.lift();return old
-                if old.is_dirty() and not old.apply():return
+                if not self.flush_current_card():return
                 old.destroy()
+            elif not self.flush_current_card():return
             from support_editor import SupportEditor
             self.effect_editor=SupportEditor(self);return self.effect_editor
         except (ValueError,KeyError) as e:self.error(e)
@@ -393,8 +403,8 @@ class CardStudio(tk.Tk):
             dialog=getattr(self,'effect_editor',None);position=None
             if dialog is not None and dialog.winfo_exists():
                 if dialog.card_id==target:dialog.lift();return dialog
-                self.id_var.set(str(dialog.card_id))
-                if dialog.is_dirty() and not dialog.apply():return
+                if not self.flush_current_card():
+                    self.card_choice_var.set(card_label(dialog.card_id));return
                 position=self.tabs.index(dialog);dialog.destroy()
             self.id_var.set(str(target));self.load_card()
             result=self.open_effect_editor()
@@ -424,7 +434,7 @@ class CardStudio(tk.Tk):
             if dialog is not None and dialog.winfo_exists():
                 if isinstance(dialog,editor_class) and dialog.card_id==target:dialog.lift();return dialog
                 self.id_var.set(str(dialog.card_id))
-                if dialog.is_dirty() and not dialog.apply():return
+                if not self.flush_current_card():return
                 dialog.destroy();self.id_var.set(str(target))
             if self.loaded_card_id!=target:
                 self.load_card()
@@ -470,6 +480,7 @@ class CardStudio(tk.Tk):
             self.localization_var.set(self.project.get('localization')==MODE)
             self.sync_rom_language()
             return self.info('Open a recognized ROM before changing its text language.')
+        if not self.flush_current_card():self.sync_rom_language();return
         candidate=dict(self.project)
         if language!='original':candidate['localization']={'vi':MODE,'en':ENGLISH_MODE}[language]
         else:candidate.pop('localization',None)
@@ -558,6 +569,7 @@ class CardStudio(tk.Tk):
     def open_rom(self):
         path=filedialog.askopenfilename(title='Mở ROM bất kỳ',filetypes=[('Nintendo DS ROM','*.nds'),('All files','*.*')])
         if not path:return
+        if not self.confirm_session_change():return
         try:
             selected=Path(path)
             try:
@@ -569,6 +581,7 @@ class CardStudio(tk.Tk):
                 self.close_card_forms()
                 self.romdata=raw;self.rompath=selected;self.disk_sha=sha(raw);self.source_kind='unrecognized';self.rom_editable=False
                 self.project=new_editor_project();self.baseline_path=None;self.experimental_var.set(False);self.loaded_card_id=None;self.art_png=None
+                self.projectpath=None;self.reset_edit_session()
                 self.localization_var.set(False)
                 self.sync_rom_language()
                 self._set_fields(False);self.name_var.set('');self.power_var.set('');self.donor_var.set('')
@@ -597,6 +610,7 @@ class CardStudio(tk.Tk):
                     self.project['cards']['399']={}
             self.loaded_card_id=None;self.projectpath=None
             self.close_card_forms()
+            self.reset_edit_session()
             self.experimental_var.set(self.project.get('experimental_extended',False))
             self.sync_native_controls()
             self.sync_pipeline_controls()
@@ -612,6 +626,7 @@ class CardStudio(tk.Tk):
     def overwrite_rom(self):
         if not self.romdata:return self.error('Mở ROM trước')
         if not self.rom_editable:return self.error('ROM đã mở nhưng chưa nhận diện được bố cục để ghi card')
+        if not self.flush_current_card():return
         try:
             if not self.project['cards']:raise ValueError('Phải nhấn Lưu card vào project trước')
             if self.project.get('action_plan') is not None:
@@ -638,11 +653,13 @@ class CardStudio(tk.Tk):
 
     def restore_rom(self):
         if not self.rompath:return self.error('Mở ROM trước')
+        if not self.confirm_session_change():return
         if not messagebox.askyesno('Khôi phục ROM','Khôi phục đúng byte ROM trước khi Card Studio sửa?\nCác chỉnh sửa trong ROM sẽ mất; project JSON vẫn có thể lưu riêng.',icon='warning'):return
         try:
             self.disk_sha=restore_original(self.rompath,expected_current_sha=self.disk_sha)
             base,restored,_,reference=load_managed(self.rompath,with_baseline_path=True)
             self.project=restored if restored is not None else new_editor_project();self.project.setdefault('empty_custom_slot',True)
+            self.close_card_forms();self.loaded_card_id=None;self.projectpath=None;self.reset_edit_session()
             self.baseline_path=reference;self.experimental_var.set(self.project.get('experimental_extended',False));self.sync_native_controls();self.sync_pipeline_controls()
             self.romdata,self.game_code,self.source_kind=prepare_rom(base)
             self.load_card();self.info('Đã khôi phục ROM ban đầu: '+self.source_kind)
@@ -656,6 +673,7 @@ class CardStudio(tk.Tk):
             id=int(self.id_var.get())
             dialog=getattr(self,'effect_editor',None)
             if dialog is not None and dialog.winfo_exists() and dialog.card_id!=id:return self.switch_effect_card(id)
+            self.stage_form_draft()
             if id==399 and self.custom_slot_empty():
                 self._set_fields(False);self.loaded_card_id=399
                 for var in (self.name_var,self.power_var,self.donor_var,self.card_class_var,self.element_var):var.set('')
@@ -664,6 +682,7 @@ class CardStudio(tk.Tk):
                 for widget in (self.desc,self.advanced):
                     widget.configure(state='normal');widget.delete('1.0','end');widget.configure(state='disabled')
                 self.art_png=None;self.thumb=None;self.art_var.set('Chưa có card');self.preview.configure(image='',text='ID399 chưa tạo')
+                self.remember_card_form()
                 self.card_choice_var.set(card_label(399));self.refresh_effect_details();self.info('ID399 đang trống. Nhấn Tạo card ID399 khi muốn thêm.');return
             baseline=read_card(self.romdata,id);entry=self.project['cards'].get(str(id),{})
             display=dict(baseline)
@@ -688,10 +707,14 @@ class CardStudio(tk.Tk):
             if not baseline['editable'] or (baseline.get('experimental') and not self.experimental_var.get()):self._set_fields(False)
             self.update_preview(id)
             self.loaded_card_id=id
+            self.remember_card_form()
             self.card_choice_var.set(card_label(id));self.card_choice.configure(values=self.card_labels)
             self.refresh_effect_details()
             self.info(f'Đã nạp {card_label(id)}'+(' [READ ONLY]' if not baseline['editable'] else ''))
-        except Exception as e:self.error(e)
+        except Exception as e:
+            if self.loaded_card_id is not None:
+                self.id_var.set(str(self.loaded_card_id));self.card_choice_var.set(card_label(self.loaded_card_id))
+            self.error(e)
     def custom_slot_empty(self):
         return bool(self.project.get('empty_custom_slot')) and '399' not in self.project['cards']
 
@@ -879,8 +902,8 @@ class CardStudio(tk.Tk):
             i=int(self.id_var.get());base=read_card(self.romdata,i)
             if not base['editable']:raise ValueError('ID này chỉ được xem; chưa xác minh engine hỗ trợ')
             desc=self.desc.get('1.0','end-1c').rstrip('\n')
-            entry={'name':self.name_var.get().strip(),'damage':int(self.power_var.get()),'description':desc}
             prior=self.project['cards'].get(str(i),{})
+            entry=deepcopy(prior);entry.update(name=self.name_var.get().strip(),damage=int(self.power_var.get()),description=desc)
             if 'selected_modifier' in prior:entry['selected_modifier']=dict(prior['selected_modifier'])
             advancedtext=self.advanced.get('1.0','end-1c').strip()
             if advancedtext:entry['advanced']=json.loads(advancedtext)
@@ -893,6 +916,7 @@ class CardStudio(tk.Tk):
             self.validate_source_library(candidate)
             c=codec();c.encode_text(entry['name']);c.encode_text(entry['description'])
             self.project=candidate
+            self.remember_card_form()
             self.refresh_effect_details();self.damage_editor.refresh()
             from native_per_hit import parse_advanced
             capability='Per-hit Vulcan sẽ biên dịch khi xuất ROM BA.' if parse_advanced(entry.get('advanced')) is not None else 'Advanced khác chỉ lưu project.'
@@ -909,21 +933,28 @@ class CardStudio(tk.Tk):
         try:
             obj=json.loads(Path(path).read_text(encoding='utf-8'));validate_project(obj)
             obj.setdefault('empty_custom_slot',True)
+            if not self.confirm_session_change():return
+            self.close_card_forms();self._card_form_baseline=None
             self.project=obj;self.projectpath=Path(path);self.experimental_var.set(obj.get('experimental_extended',False));self.sync_native_controls();self.sync_pipeline_controls();self.load_card();self.damage_editor.refresh();self.info('Project: '+str(path))
+            self._saved_project=deepcopy(self.project)
         except Exception as e:self.error(e)
-    def save_project(self):
-        path=filedialog.asksaveasfilename(title='Lưu project',defaultextension='.json',filetypes=[('JSON','*.json')],initialfile='sf3_cards.json')
-        if not path:return
+    def save_project(self,*,save_as=False):
+        if not self.flush_current_card():return False
+        path=self.projectpath if self.projectpath and not save_as else filedialog.asksaveasfilename(title='Lưu project',defaultextension='.json',filetypes=[('JSON','*.json')],initialfile=self.projectpath.name if self.projectpath else 'sf3_cards.json')
+        if not path:return False
         try:
             validate_project(self.project)
-            Path(path).write_text(json.dumps(self.project,ensure_ascii=False,indent=2),encoding='utf-8')
-            self.projectpath=Path(path);self.info('Đã lưu project '+Path(path).name)
-        except Exception as e:self.error(e)
+            target=Path(path);temporary=target.with_name(target.name+'.tmp')
+            temporary.write_text(json.dumps(self.project,ensure_ascii=False,indent=2),encoding='utf-8');temporary.replace(target)
+            self.projectpath=target;self._saved_project=deepcopy(self.project)
+            self.info('Đã lưu project '+target.name);return True
+        except Exception as e:self.error(e);return False
     def export_rom(self):
         if not self.romdata:return self.error('Mở ROM trước')
         if not self.rom_editable:return self.error('ROM đã mở nhưng chưa nhận diện được bố cục để ghi card')
+        if not self.flush_current_card():return
         try:
-            # Make users explicitly stage the current editor state first.
+            # Include the active form as well as edits on previously visited cards.
             if not self.project['cards'] and not self.project.get('localization'):raise ValueError('Hãy lưu card hoặc chọn Việt hóa trong menu Công cụ trước')
             if self.project.get('action_plan') is not None:
                 from action_pipeline import compile_plan

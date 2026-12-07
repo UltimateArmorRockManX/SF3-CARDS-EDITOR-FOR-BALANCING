@@ -23,7 +23,7 @@ class CardPicker(EmbeddedEditor):
         scroll=ttk.Scrollbar(container,orient='vertical',command=self.tree.yview);self.tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y');self.tree.pack(fill='both',expand=True);self.tree.tag_configure('disabled',foreground='#777')
         self.status=tk.StringVar();ttk.Label(body,textvariable=self.status).pack(anchor='w')
-        ttk.Label(body,text='Nhấn “Lưu card vào project” hoặc “Áp dụng” trong trình soạn để giữ chỉnh sửa trước khi chuyển card.\nID407 trở lên chưa được mở rộng trong engine hiện tại.',wraplength=740).pack(anchor='w',pady=(6,8))
+        ttk.Label(body,text='Edits stay in memory when switching cards. Save project once to keep all edits.\nRevert card / Revert all restores the last saved or opened project.',wraplength=740).pack(anchor='w',pady=(6,8))
         footer=ttk.Frame(body);footer.pack(fill='x');ttk.Button(footer,text='Đóng',command=self.destroy).pack(side='right')
         self.choose=ttk.Button(footer,text='Chỉnh card đang chọn',command=self.open_selected);self.choose.pack(side='right',padx=7)
         self.query.trace_add('write',self.fill);self.tree.bind('<<TreeviewSelect>>',self.update_selection)
